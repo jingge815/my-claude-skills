@@ -247,16 +247,18 @@ def main():
     gap_mean = None
     gaps_found = 0
     for pg in timeline["pages"]:
-        if gaps_found >= 3:
+        if gaps_found >= 5:
             break
-        # +0.55 起探：跳过侧链释放期，测"已恢复"的间隙电平
-        gap0 = pg["t0"] + pg["lead_in"] + (pg.get("audio_dur") or 0) + 0.55
+        # +0.5 起探（跳过侧链释放期），窗口降到 0.5s——页尾间隙本来只有 ~1.3s
+        gap0 = pg["t0"] + pg["lead_in"] + (pg.get("audio_dur") or 0) + 0.5
         gap1 = pg["t0"] + pg.get("seg_dur", pg["t0"] + 4) - 0.15
-        if gap1 - gap0 >= 0.9:
+        if gap1 - gap0 >= 0.5:
             m, _ = mean_volume(ff, video, gap0, gap1)
             if m is not None and (gap_mean is None or m > gap_mean):
                 gap_mean = m          # 取最响间隙=最接近稳态背景音电平
             gaps_found += 1
+    if gaps_found == 0:
+        fail("找不到可测的页尾间隙——背景音电平门禁无法执行，检查 lead_out 配置")
     if narr_mean is not None and gap_mean is not None:
         if gap_mean > narr_mean - 10:
             fail("纯音乐间隙 %.1f dB 距人声 %.1f dB 不足 10dB（背景音抢解说）"
