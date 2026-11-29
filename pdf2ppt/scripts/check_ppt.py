@@ -36,6 +36,15 @@ THANKS_REQUIRED = "感谢聆听"
 THANKS_FORBIDDEN = ("批评指正", "欢迎指正", "谢谢大家", "敬请指正")
 RED_HEX = "C00000"
 MIN_PAGES, MAX_PAGES = 18, 26
+NARR_MIN, NARR_MAX = 5000, 7000
+
+
+def apply_video_budgets():
+    """视频长讲版预算（pdf2video 调用时 --video）：45–60 分钟。"""
+    global MIN_PAGES, MAX_PAGES, NARR_MIN, NARR_MAX, MAX_EXAMPLE_PAGES
+    MIN_PAGES, MAX_PAGES = 28, 40
+    NARR_MIN, NARR_MAX = 9000, 13000
+    MAX_EXAMPLE_PAGES = 4
 # 嵌入原图的有效 DPI 下限（figure-spec：≥110 直接用；95–110 偏软须注明；<95 不许硬嵌）
 DPI_HARD = 95.0
 DPI_SOFT = 110.0
@@ -345,18 +354,22 @@ def check(pptx_path: Path, content: dict):
 
     # ---------- 旁白总量（以 content.json 为准） ----------
     total = sum(len(narr(i)) for i in range(1, len(pages) + 1))
-    print(f"[check] 旁白总字数 {total} 字（约 {total/200.0:.1f} 分钟，硬上限 7000 字）")
-    if total > 7000:
-        err(f"旁白总字数 {total} 超过 7000 字（30 分钟硬上限，目标 5500–6500）")
-    elif total < 5000:
-        err(f"旁白总字数 {total} 少于 5000 字，内容太薄（目标 5500–6500）")
+    print(f"[check] 旁白总字数 {total} 字（约 {total/200.0:.1f} 分钟，上限 {NARR_MAX} 字）")
+    if total > NARR_MAX:
+        err(f"旁白总字数 {total} 超过 {NARR_MAX} 字硬上限，必须删减")
+    elif total < NARR_MIN:
+        err(f"旁白总字数 {total} 少于 {NARR_MIN} 字，内容太薄")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("pptx")
     ap.add_argument("--content", required=True, help="content.json 路径")
+    ap.add_argument("--video", action="store_true",
+                    help="视频长讲版预算：28–40 页、9000–13000 字（45–60 分钟）")
     args = ap.parse_args()
+    if args.video:
+        apply_video_budgets()
     pptx = Path(args.pptx)
     if not pptx.exists():
         print(f"[check] 错误: 找不到 {pptx}", file=sys.stderr)

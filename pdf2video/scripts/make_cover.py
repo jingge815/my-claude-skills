@@ -160,6 +160,15 @@ def draw_card(img, pic, accent_rgb):
     return (CARD[0] - 8, CARD[1] - 54, CARD[0] + card.width + 8, CARD[1] + card.height + 8), d
 
 
+def crop_title_zone(pic, frac):
+    """首页截图裁到题目区：默认保留上部 55%，去掉作者/单位/邮箱行（全片匿名，
+    封面卡不出现身份信息）。cover.json 可用 card_crop 覆盖（null 关闭裁剪）。"""
+    if not frac:
+        return pic
+    w, h = pic.size
+    return pic.crop((0, 0, w, max(1, int(h * float(frac)))))
+
+
 def render(content, cover_meta, cfg, minutes, out_png, out_png_2x, card_src):
     accent = cfg["cover"]["accent"]
     accent_rgb = tuple(int(accent[i:i + 2], 16) for i in (1, 3, 5))
@@ -255,8 +264,13 @@ def render(content, cover_meta, cfg, minutes, out_png, out_png_2x, card_src):
         d.text((COL_L, H - 96), shown, font=fsx, fill=(196, 210, 232) if bg_mode == "deep" else (90, 105, 125))
         boxes.append((COL_L - 4, H - 100, COL_L + text_w(d, shown, fsx) + 8, H - 58))
 
-    # 右栏论文截图卡
+    # 右栏论文截图卡（首页截图默认裁到题目区：不出现作者与单位行）
     pic = Image.open(card_src)
+    card_crop = cover_meta.get("card_crop")
+    if card_crop is None:
+        card_crop = 0.55 if os.path.basename(card_src) == "cover.png" else None
+    if card_crop:
+        pic = crop_title_zone(pic, card_crop)
     card_box, d = draw_card(img, pic, accent_rgb)
     boxes.append(card_box)
 
@@ -334,6 +348,8 @@ def main():
                    os.path.join(cover_dir, "cover_2x.png"), card_src)
     meta["out"] = out_png
     meta["card_image_used"] = card_src
+    if meta.get("card_crop") is None:
+        meta["card_crop"] = 0.55 if os.path.basename(card_src) == "cover.png" else None
     meta["boxes"] = [[int(v) for v in b] for b in boxes]
     json.dump(meta, open(os.path.join(cover_dir, "cover_meta.json"), "w"),
               ensure_ascii=False, indent=1)

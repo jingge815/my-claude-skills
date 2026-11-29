@@ -15,7 +15,8 @@ prompt_voice = "zh-CN-XiaoyiNeural"  # 克隆提示音（用户选定 cosy2_xiao
 speed = 1.0
 threads = 96
 
-[bgm]                        # 背景音乐：固定配方确定性生成（每次同一首）
+[bgm]                        # 背景音乐：默认关闭（用户定稿：纯人声解说，不加背景音乐）
+enabled = false                 # 想启用改 true：铺轻音乐并跟人声闪避
 path = ""                       # 填自备音乐路径（mp3/wav）则不再生成
 seed = 20260914                 # 配方种子；同种子同音乐
 bpm = 72                        # 轻快但慢速，像咖啡馆背景乐

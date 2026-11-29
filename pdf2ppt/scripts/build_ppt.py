@@ -105,6 +105,13 @@ def summary_char_limit(page):
 # 30 分钟演讲：按每分钟 200 字折算 25–30 分钟，目标 5500–6500，硬上限 7000
 NARRATION_MIN = 5000
 NARRATION_MAX = 7000
+
+
+def set_video_budgets():
+    """视频长讲版预算（pdf2video 调用时 --video）：页数与旁白按 45–60 分钟规划。"""
+    global MIN_PAGES, MAX_PAGES, NARRATION_MIN, NARRATION_MAX
+    MIN_PAGES, MAX_PAGES = 28, 40
+    NARRATION_MIN, NARRATION_MAX = 9000, 13000
 BODY_PT_DEFAULT = 16
 BODY_PT_MIN = 12
 BODY_PT_MAX = 18
@@ -824,7 +831,12 @@ def build_slide(tpl_xml, page):
             xml = remove_shape(xml, "副标题 2")
         presenter = page.get("presenter", "")
         date = page.get("date", "")
-        org = page.get("org", "中国科学院软件研究所")
+        org = page.get("org", "")
+        if not (presenter.strip() or date.strip() or org.strip()):
+            # 匿名模式（视频版 no_identity 清空三槽）：信息框整个移除，
+            # 不留「汇报人：」「单位：」空标签
+            xml = remove_shape(xml, "文本框 3")
+            return xml
         xml = set_shape_box(
             xml,
             "文本框 3",
@@ -852,6 +864,9 @@ def build_slide(tpl_xml, page):
     if kind == "closing":
         # 要点回顾页：Take-away（可 {{红粗}}）+ 出处一行；底部固定「感谢聆听」居中
         xml = tpl_xml
+        if page.get("_no_identity"):
+            # 匿名模式（视频版）：移除模板自带的机构 logo 图片，全片不出现单位标识
+            xml = re.sub(r"<p:pic>.*?</p:pic>", "", xml, flags=re.S)
         title = title or "要点回顾"
         xml = fill_shape(xml, "标题 1", [(0, [(title, 0)])])
         summary = page.get("summary")
@@ -1234,6 +1249,7 @@ def build(content, template_path, out_path, narration_out=None):
 
     pages = content["pages"]
     narration = content.get("narration") or {}
+    no_identity = bool(content.get("no_identity"))
 
     def narr(i):
         if isinstance(narration, dict):
@@ -1262,6 +1278,7 @@ def build(content, template_path, out_path, narration_out=None):
             raise SystemExit('第 %d 页的 kind "%s" 不受支持，可选：%s' % (i, kind, "/".join(BLUEPRINTS)))
         bp = BLUEPRINTS[kind]
         page["_index"] = i
+        page["_no_identity"] = no_identity
 
         # 图的尺寸取模板蓝图里各个矩形的真实尺寸，画布按这个尺寸排。
         # 单图槽的版式（text-left / figure-left）给了 2~3 组图时，把槽上下切分，
@@ -1541,10 +1558,14 @@ def check_content_rules(index, page):
     if kind == "cover":
         if not title.strip():
             out.append("第%d页：封面缺论文题目（中文译名，可括注英文原题）" % index)
-        if not (page.get("presenter") or "").strip():
-            out.append("第%d页：封面缺 `presenter`，右下角会只剩一个「汇报人：」" % index)
-        if not (page.get("date") or "").strip():
-            out.append("第%d页：封面缺 `date`，右下角日期会空着" % index)
+        # 匿名模式（视频版 no_identity）三槽全空是刻意设计，不校验汇报人/日期
+        anonymous = page.get("_no_identity") or not any(
+            (page.get(f) or "").strip() for f in ("presenter", "date", "org"))
+        if not anonymous:
+            if not (page.get("presenter") or "").strip():
+                out.append("第%d页：封面缺 `presenter`，右下角会只剩一个「汇报人：」" % index)
+            if not (page.get("date") or "").strip():
+                out.append("第%d页：封面缺 `date`，右下角日期会空着" % index)
         sub = (page.get("subtitle") or "").strip()
         if not sub:
             out.append("第%d页：封面缺副标题，应写「发表于 会议/期刊 年份（级别）· 论文总结汇报」" % index)
@@ -1653,7 +1674,8 @@ def check_structure(pages):
         out.append("参考文献页应紧邻结束页之前（倒数第二页），当前不在该位置")
     titles = [p.get("title") or "" for p in pages[1:-1] if p.get("kind") in KIND_SLOTS]
     if len(pages) < MIN_PAGES or len(pages) > MAX_PAGES:
-        out.append("总页数 %d，应在 %d–%d 页（30 分钟讲不完更多页）" % (len(pages), MIN_PAGES, MAX_PAGES))
+        out.append("总页数 %d，应在 %d–%d 页（视频长讲版用 --video 放宽预算）"
+                   % (len(pages), MIN_PAGES, MAX_PAGES))
     # 章节前缀按序出现；允许一个标题只覆盖一节，同节连续多页
     seq = []
     for t in titles:
@@ -1796,7 +1818,11 @@ def main():
     ap.add_argument("--out", required=True, help="输出 pptx 路径")
     ap.add_argument("--template", default=None, help="模板 pptx 路径（默认 assets/template.pptx）")
     ap.add_argument("--narration-out", default=None, help="可选：旁白稿 Markdown 输出路径")
+    ap.add_argument("--video", action="store_true",
+                    help="视频长讲版预算（pdf2video 调用）：28–40 页、旁白 9000–13000 字")
     args = ap.parse_args()
+    if args.video:
+        set_video_budgets()
 
     here = os.path.dirname(os.path.abspath(__file__))
     template = args.template or os.path.join(here, "..", "assets", "template.pptx")

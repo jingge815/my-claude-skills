@@ -7,9 +7,10 @@
   2. 旁白文字/声音/画面对应 → 字幕文本逐页还原旁白；抽帧与该页底图比对（页序正确）；
                              字幕时间落在该页音频区间；词级时间戳驱动（见 tts.json）
   3. 女声、清楚、非AI味   → 主播音 ∈ 女声白名单；人声窗口响度达标；无削波
-                             （「非AI味」的文本口吻属内容级自检，见 SKILL.md 阶段5）
-  4. 背景音轻松不抢解说   → 纯音乐间隙响度 ≤ 人声窗口响度 -12dB；背景音确实存在
+                             （「非AI味」的文本口吻属内容级自检，见 SKILL.md 阶段6）
+  4. 背景音（默认禁用）   → 纯人声：间隙近数字底噪（无音乐能量）；enabled 时验闪避电平
   5. 封面图文不重叠       → 封面文件存在；重放 make_cover 的包围盒两两相交检测
+  6. 全片匿名            → 字幕/页面文本/封面文案无 汇报人/单位/机构 身份字样
 
 动画生效（光标/高亮/放大）也抽帧验证：讲解时刻的帧必须与纯底图不同。
 输出 [门禁] 行，错误必须清零；--frames-out 同时导出抽帧 PNG 供人复核。
@@ -243,7 +244,8 @@ def main():
         if narr_max is not None and narr_max > -0.5:
             fail("音频削波（max %.1f dB）" % narr_max)
 
-    # ---- 标准4：背景音不抢解说 ----
+    # ---- 标准4：背景音（默认禁用：纯人声；启用时才验闪避电平） ----
+    bgm_enabled = bool(cfg.get("bgm", {}).get("enabled"))
     gap_mean = None
     gaps_found = 0
     for pg in timeline["pages"]:
@@ -260,7 +262,13 @@ def main():
     if gaps_found == 0:
         fail("找不到可测的页尾间隙——背景音电平门禁无法执行，检查 lead_out 配置")
     if narr_mean is not None and gap_mean is not None:
-        if gap_mean > narr_mean - 10:
+        if not bgm_enabled:
+            if gap_mean > -45:
+                fail("配置已禁用背景音乐，但间隙电平 %.1f dB 仍有音乐能量——"
+                     "旧混音产物？用 --assemble-only 重新合成" % gap_mean)
+            else:
+                ok("纯人声解说：无背景音乐（最响间隙 %.1f dB，近数字底噪）" % gap_mean)
+        elif gap_mean > narr_mean - 10:
             fail("纯音乐间隙 %.1f dB 距人声 %.1f dB 不足 10dB（背景音抢解说）"
                  % (gap_mean, narr_mean))
         elif gap_mean < -38:
@@ -370,16 +378,40 @@ def main():
         ok("指图一致性：%d/%d 段高亮/放大落在所讲的图上"
            % (fig_gate_ok, fig_gate_ok + fig_gate_bad))
 
-    # ---- 字幕残留：网址 / 汇报人自我介绍 ----
+    # ---- 全片身份清零：字幕 + 页面文本 + 封面文案都不得出现单位/汇报人字样 ----
+    IDENTITY_HARD = re.compile(
+        r"汇报人|Presenter[:：]|中国科学院|中科院|ISCAS|软件研究所", re.IGNORECASE)
+    IDENTITY_SOFT = re.compile(
+        r"[一-鿿]{0,6}(大学|研究所|学院|实验室)|Institute|University|Laboratory",
+        re.IGNORECASE)
+    id_bad = 0
     for s in srt:
         if re.search(r"https?://|arxiv\.org|doi\.org|www\.", s["text"]):
             fail("字幕念了网址：「%s」——网址只放页面" % s["text"])
-        if "汇报人" in s["text"]:
-            warn("字幕出现「汇报人」——视频不做汇报人介绍")
-    if not any(re.search(r"https?://|arxiv", s["text"]) for s in srt):
-        ok("字幕无网址残留")
+        m = IDENTITY_HARD.search(s["text"])
+        if m:
+            fail("字幕出现身份字样「%s」——全片匿名，改旁白后重跑该页" % m.group(0))
+            id_bad += 1
+    for pi, p in enumerate(content["pages"], 1):
+        m = IDENTITY_HARD.search(json.dumps(p, ensure_ascii=False))
+        if m:
+            fail("第%d页页面文本残留身份字样「%s」（含封面汇报人/单位槽）"
+                 % (pi, m.group(0)))
+            id_bad += 1
+        blob = json.dumps(p, ensure_ascii=False)
+        if p.get("kind") != "refs" and IDENTITY_SOFT.search(blob):
+            warn("第%d页疑似单位字样——审核确认是讲他人工作还是身份信息" % pi)
+    cover_json_p = os.path.join(work, "cover", "cover_meta.json")
+    if os.path.exists(cover_json_p):
+        blob = open(cover_json_p, encoding="utf-8").read()
+        m = IDENTITY_HARD.search(blob)
+        if m:
+            fail("封面文案出现身份字样「%s」——source 只写会议/期刊+年份" % m.group(0))
+            id_bad += 1
+    if not id_bad and not any(re.search(r"https?://|arxiv", s["text"]) for s in srt):
+        ok("字幕无网址残留；全片无汇报人/单位身份字样")
 
-    # ---- 背景音试听样本导出（人工听感用）----
+    # ---- 间隙试听样本导出（人工听感用；bgm 启用时验轻松不抢，禁用时验干净无乐）----
     if gap_mean is not None:
         try:
             g0 = None

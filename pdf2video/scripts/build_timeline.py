@@ -308,6 +308,8 @@ def main():
         cov_words = []
         if opening:
             from tts_narration import clean_for_tts, synth_page, probe_dur
+            import tts_narration as _tn
+            _tn._WORK_DIR[0] = work   # 开场白也过正音表（pron.json）
             import imageio_ffmpeg as _iff
             voice = tts.get("voice", cfg["voice"])
             spoken_open, _ = clean_for_tts(opening)

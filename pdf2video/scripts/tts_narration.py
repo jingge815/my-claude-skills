@@ -24,20 +24,27 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import config as cfgmod  # noqa: E402
 import num_norm  # noqa: E402
+import pron_norm  # noqa: E402
 
 MARKUP_RE = re.compile(r"\{\{|\}\}|\*\*|`+")
 WS_RE = re.compile(r"\s+")
 CLAUSE_SPLIT = re.compile(r"(?<=[，、：])")
 
+# clean_for_tts 的工作目录（正音表 <work>/pron.json 在 main 里注入）
+_WORK_DIR = [None]
+
 
 def clean_for_tts(text):
-    """TTS 输入清洗：强调标记、引用标记、数字读法归一化、空白。
+    """TTS 输入清洗：强调标记、引用标记、数字读法归一化、正音、空白。
 
-    返回 (读法文本, [(原文, 读法), ...])——映射进 tts.json 供数字溯源核对。
+    返回 (读法文本, [(原文, 读法), ...])——数字映射进 tts.json 的 num_map、
+    正音映射进 pron_map，各自溯源核对。
     """
     text = MARKUP_RE.sub("", text)
     text = WS_RE.sub(" ", text).strip()
-    return num_norm.clean_for_tts(text)
+    spoken, num_map = num_norm.clean_for_tts(text)
+    spoken, pron_map = pron_norm.clean_for_tts(spoken, _WORK_DIR[0])
+    return spoken, num_map + pron_map
 
 
 def _clause_units(text, off, dur):
@@ -128,6 +135,24 @@ def main():
     out_dir = os.path.abspath(args.out)
     audio_dir = os.path.join(out_dir, "audio")
     os.makedirs(audio_dir, exist_ok=True)
+    _WORK_DIR[0] = out_dir
+
+    # 正音表（<work>/pron.json，制作 agent 维护）+ 疑似多音字扫描报告
+    pron_table = pron_norm.load_table(out_dir)
+    if pron_table:
+        shown = "、".join("%s→%s" % kv for kv in list(pron_table.items())[:8])
+        print("[正音] pron.json 生效 %d 条：%s%s"
+              % (len(pron_table), shown, "…" if len(pron_table) > 8 else ""))
+    poly_hits = []
+    for t in narration.values():
+        for h in pron_norm.scan_polyphones(t or ""):
+            if h not in poly_hits:
+                poly_hits.append(h)
+    if poly_hits:
+        print("[正音] 疑似多音字上下文 %d 处（读错就往 pron.json 补一条后 --only 重合成）："
+              % len(poly_hits))
+        for h in poly_hits[:15]:
+            print("    …%s…" % h)
     import imageio_ffmpeg
     ff = imageio_ffmpeg.get_ffmpeg_exe()
 
@@ -171,6 +196,8 @@ def main():
     tts_path = os.path.join(out_dir, "tts.json")
     tts = json.load(open(tts_path)) if os.path.exists(tts_path) else {"voice": voice, "pages": {}}
     tts["voice"] = voice
+    if pron_table:
+        tts["pron_table"] = pron_table
 
     only = None
     if args.only:

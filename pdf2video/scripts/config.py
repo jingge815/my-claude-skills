@@ -30,7 +30,9 @@ DEFAULTS = {
             "threads": 96,
         },
     },
-    "bgm": {    # 背景音乐：固定配方确定性生成（每次一致）；填 path 则用现成音频
+    "bgm": {    # 背景音乐：默认关闭（用户定稿：纯人声解说，不加背景音乐）；
+                # 想启用设 enabled=true（固定配方确定性生成或 path 自备）
+        "enabled": False,
         "path": "",
         "seed": 20260914,
         "bpm": 72,

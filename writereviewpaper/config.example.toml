@@ -1,0 +1,60 @@
+# writereviewpaper 角色模型配置模板。复制为 config.toml 后按需修改；
+# config.toml 已被本目录 .gitignore 忽略，不入 git。
+#
+# 模型档位（主对话 Agent 工具可用的 model 取值）：
+#   "fable" | "opus" | "sonnet" | "haiku" | "inherit"
+#   inherit = 用主对话模型派发（不传 model 参数）。config.toml 不存在时全部角色按 inherit。
+#
+# 配置原则（角色分层）：
+#   判定与深度评审用强模型（leader 档），检索与核验可用便宜档，写作与统稿用强写作档。
+
+# ---- 主编排与判定：思路竞标判定、阶段裁决、终审 ----
+[leader]
+model = "inherit"
+
+# ---- 检索员（阶段 2：论文检索下载、引文追踪、文献核验第 8 轮）----
+[worker.search]
+model = "inherit"
+
+# ---- 阅读员（阶段 3：分片阅读总结）----
+[worker.read]
+model = "inherit"
+
+# ---- 写手 / 素材员 / 统稿员（阶段 4–5；评审轮 4–6 也可用此档）----
+[worker.write]
+model = "inherit"
+
+# ---- 画图员（阶段 6）与图表专项评审（第 7 轮）----
+[worker.figure]
+model = "inherit"
+
+# ---- 修复员（阶段 7：逐条处置问题单）----
+[worker.fix]
+model = "inherit"
+
+# ---- 构建员（阶段 8：docx 构建与自检）----
+[worker.build]
+model = "inherit"
+
+# ---- 思路竞标面板：条目数 = 竞标方案数（默认 3；用户要求更多案时加条目）----
+#      各条目互不通气并行，产出 04-思路-案A/B/C…。
+[[panel.idea]]
+name = "idea-a"
+model = "inherit"
+
+[[panel.idea]]
+name = "idea-b"
+model = "inherit"
+
+[[panel.idea]]
+name = "idea-c"
+model = "inherit"
+
+# ---- 评审面板：十轮评审员的候选来源（轮转表按轮取模型档，可全部配强档）----
+[[panel.review]]
+name = "review-strong"   # 轮 1/2/3/9/10 用
+model = "inherit"
+
+[[panel.review]]
+name = "review-fast"     # 轮 4/5/6/7/8 用
+model = "inherit"

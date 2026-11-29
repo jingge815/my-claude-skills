@@ -29,6 +29,8 @@ HEADING_LIST_RE = re.compile(r"启发[两三四1234]条|启发如下|启发有�
 LINK_WORD_RE = re.compile(r"下一步|作为.{0,8}输入|交给|送到|传递给|得到.{0,10}再")
 CHART_MARK_RE = re.compile(r"横轴|纵轴|横坐标|纵坐标")
 METRIC_DIR_RE = re.compile(r"越大越好|越小越好|越高越好|越低越好|越长越好|越短越好|越多越好|越少越好")
+# 图讲解结论句标志：五步模板第 4 步（这张图说明/表明了什么）
+CONCLUSION_RE = re.compile(r"结论|说明|表明|意味着|可以看出|看得出|赢了|胜出|更优|更差|更强|更快|更低|更高|更好|领先|拉开")
 SELF_INSIGHT_RE = re.compile(r"通过这次阅读|给我的启发|我的启发|读.{0,6}启发")
 FILLER = ("卡住", "对症", "说白了", "所以呢", "说白", "咱们", "呃，", "嗯，", "那个那个")
 SECTIONS = ["一.论文概述", "二.研究背景", "三.研究问题", "四.传统研究现状",
@@ -39,6 +41,16 @@ NARRATION_TARGET_MIN = 5500
 COVER_MAX = 160        # 封面/参考文献/结束页等短页上限
 PAGE_MIN, PAGE_MAX = 200, 560
 MIN_PAGES, MAX_PAGES = 18, 26
+
+
+def apply_video_budgets():
+    """视频长讲版预算（pdf2video 调用时 --video）：45–60 分钟，讲清优先。"""
+    global NARRATION_MAX, NARRATION_MIN, NARRATION_TARGET_MIN
+    global PAGE_MIN, PAGE_MAX, MIN_PAGES, MAX_PAGES
+    NARRATION_MAX, NARRATION_MIN = 13000, 9000
+    NARRATION_TARGET_MIN = 9500
+    PAGE_MIN, PAGE_MAX = 240, 700
+    MIN_PAGES, MAX_PAGES = 28, 40
 
 errors: list[str] = []
 warns: list[str] = []
@@ -203,6 +215,10 @@ def check(md_path: Path, extract: Path | None):
                 and not re.search(r"对比|比较|对照", body):
             warns.append(f"第{num}页「{title}」讲了轴但没说指标方向/比对对象"
                          f"（越大越好还是越小越好？比哪些方法？）")
+        # 讲图必须落到结论：说了轴/图例却没给「这张图说明了什么」，等于白讲
+        if CHART_MARK_RE.search(body) and not CONCLUSION_RE.search(body):
+            warns.append(f"第{num}页「{title}」讲了图表要素但没落到结论——"
+                         f"必须一句「这张图说明/表明…」（谁赢、差多少、趋势是什么）")
 
     # ---------- 5. 数字溯源 ----------
     if src_text:
@@ -231,7 +247,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("md")
     ap.add_argument("--extract", default=None, help="extract 目录（用于数字溯源）")
+    ap.add_argument("--video", action="store_true",
+                    help="视频长讲版预算：28–40 页、9000–13000 字（45–60 分钟）")
     args = ap.parse_args()
+    if args.video:
+        apply_video_budgets()
     md = Path(args.md)
     if not md.exists():
         print(f"[check] 错误: 找不到 {md}", file=sys.stderr)

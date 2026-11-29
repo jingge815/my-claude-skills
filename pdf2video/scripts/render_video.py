@@ -9,7 +9,7 @@
   - 开场封面卡缓慢推近（Ken Burns），页间黑场过渡。
 音频层（ffmpeg 一条 filter_complex）：
   - 人声轨：逐页旁白按页起始偏移拼接；
-  - 背景音乐：模板配方生成或自备文件，循环铺满全片，
+  - 背景音乐默认关闭（纯人声解说）；config [bgm].enabled=true 才铺乐，
     sidechaincompress 跟着人声闪避（有人声压低、无人声抬起）；
   - 限幅防削波，字幕经 libass 烧进画面（字体/字号/边距走模板配置）。
 
@@ -337,26 +337,35 @@ def assemble(timeline, work, content, cfg, title):
         raise SystemExit("没有任何旁白音频，先跑 tts_narration.py")
     filters.append("%samix=inputs=%d:normalize=0[narr]" % ("".join(narr_labels), len(narr_labels)))
 
-    # 3) 背景音乐：循环铺满，跟人声闪避（人声轨统一到 44.1k 立体声）
-    bgm_path = cfg["bgm"].get("path") or os.path.join(work, "bgm", "bgm.wav")
-    if not os.path.exists(bgm_path):
-        raise SystemExit("缺背景音乐：%s（先跑 make_bgm.py，或在 config [bgm].path 指定）" % bgm_path)
-    inputs += ["-stream_loop", "-1", "-i", bgm_path]
-    bi = fi + 1
-    gain_db = float(cfg["bgm"].get("gain_db", -26))
-    duck_db = float(cfg["bgm"].get("duck_db", -8))
-    total_f = total
-    filters.append(
-        "[narr]aresample=44100,aformat=channel_layouts=stereo,asplit=2[na][nb];"
-        "[na]volume=%.1fdB[narrg];"
-        "[%d]atrim=0:%.2f,volume=%.1fdB,afade=t=in:st=0:d=0.9[bgm0];"
-        "[bgm0][nb]sidechaincompress=threshold=0.02:ratio=6:attack=25:release=250"
-        ":makeup=1[bgmd];"
-        "[bgmd]volume=%.1fdB,afade=t=out:st=%.2f:d=1.5[bgm1];"
-        "[narrg][bgm1]amix=inputs=2:normalize=0,alimiter=limit=%.2f[aout]"
-        % (float(cfg["mix"].get("narration_gain_db", 0)), bi, total_f, gain_db,
-           duck_db, max(0.0, total_f - 1.5),
-           float(cfg["mix"].get("limiter", 0.95))))
+    # 3) 背景音乐：默认关闭（纯人声）；enabled=true 才铺乐并跟人声闪避
+    bgm_enabled = bool(cfg["bgm"].get("enabled"))
+    if bgm_enabled:
+        bgm_path = cfg["bgm"].get("path") or os.path.join(work, "bgm", "bgm.wav")
+        if not os.path.exists(bgm_path):
+            raise SystemExit("缺背景音乐：%s（先跑 make_bgm.py，或在 config [bgm].path 指定）" % bgm_path)
+        inputs += ["-stream_loop", "-1", "-i", bgm_path]
+        bi = fi + 1
+        gain_db = float(cfg["bgm"].get("gain_db", -26))
+        duck_db = float(cfg["bgm"].get("duck_db", -8))
+        total_f = total
+        filters.append(
+            "[narr]aresample=44100,aformat=channel_layouts=stereo,asplit=2[na][nb];"
+            "[na]volume=%.1fdB[narrg];"
+            "[%d]atrim=0:%.2f,volume=%.1fdB,afade=t=in:st=0:d=0.9[bgm0];"
+            "[bgm0][nb]sidechaincompress=threshold=0.02:ratio=6:attack=25:release=250"
+            ":makeup=1[bgmd];"
+            "[bgmd]volume=%.1fdB,afade=t=out:st=%.2f:d=1.5[bgm1];"
+            "[narrg][bgm1]amix=inputs=2:normalize=0,alimiter=limit=%.2f[aout]"
+            % (float(cfg["mix"].get("narration_gain_db", 0)), bi, total_f, gain_db,
+               duck_db, max(0.0, total_f - 1.5),
+               float(cfg["mix"].get("limiter", 0.95))))
+    else:
+        print("[音频] 背景音乐已禁用（config [bgm].enabled=false）：纯人声解说")
+        filters.append(
+            "[narr]aresample=44100,aformat=channel_layouts=stereo,"
+            "volume=%.1fdB,alimiter=limit=%.2f[aout]"
+            % (float(cfg["mix"].get("narration_gain_db", 0)),
+               float(cfg["mix"].get("limiter", 0.95))))
     fc = ";".join(filters)
 
     safe = "".join(c if c.isalnum() or "一" <= c <= "鿿" else "_" for c in title)[:50].strip("_")
