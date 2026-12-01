@@ -1,19 +1,27 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""视频门禁：把「迭代校对」的五条验证标准变成可机械执行的检查。
+"""视频门禁：把「迭代校对」的验证标准变成可机械执行的检查。
 
 对应关系（标准 → 检查）：
   1. 生成视频清晰        → 分辨率/帧率/码率探针 + 抽帧拉普拉斯方差（清晰度下限）
   2. 旁白文字/声音/画面对应 → 字幕文本逐页还原旁白；抽帧与该页底图比对（页序正确）；
                              字幕时间落在该页音频区间；词级时间戳驱动（见 tts.json）
-  3. 女声、清楚、非AI味   → 主播音 ∈ 女声白名单；人声窗口响度达标；无削波
-                             （「非AI味」的文本口吻属内容级自检，见 SKILL.md 阶段6）
+  3. 女声、清楚、读音正确 → 主播音 ∈ 女声白名单；人声窗口响度达标；无削波；
+                             数字句/多音字句/术语句试听验收（读音回验见 check_pron.py）
   4. 背景音（默认禁用）   → 纯人声：间隙近数字底噪（无音乐能量）；enabled 时验闪避电平
   5. 封面图文不重叠       → 封面文件存在；重放 make_cover 的包围盒两两相交检测
-  6. 全片匿名            → 字幕/页面文本/封面文案无 汇报人/单位/机构 身份字样
+  6. 指图一致性          → 说图 N 的段：高亮/放大框与图 N 的 bbox IoU ≥0.45
+                           + **时间耦合**：光标/放大事件必须落在所讲分句/段的时间窗内
+  7. 全片匿名            → 字幕/页面文本/封面文案无 汇报人/单位/机构 身份字样
+  8. 音字同步            → 词级时间戳为真实对齐产物（aligner=mms_fa/edge-wb，非估算）；
+                           字幕行时间与词级时间戳重算一致；成片字幕窗口内有语音能量
+  9. 语速一致            → 逐页语速（字/秒，对齐产物）对全片中位数偏差 ≤ 配置带宽
+ 10. 响度/音色一致        → 逐页人声窗口响度极差 ≤ 配置带宽；页间谱相似度（MFCC）预警
 
-动画生效（光标/高亮/放大）也抽帧验证：讲解时刻的帧必须与纯底图不同。
-输出 [门禁] 行，错误必须清零；--frames-out 同时导出抽帧 PNG 供人复核。
+外加：时间轴核对表（timeline_review.json）覆盖率必须 100%——视频制作 agent
+逐段核对（说的图=指的图、放大=解说对象）的强制产物；字幕无网址残留、动画
+生效抽帧、字幕可读性探针。输出 [门禁] 行，错误必须清零；--frames-out 导出
+抽帧 PNG 供人复核。
 
 用法：
     python3 check_video.py --work <视频工作目录> --content content.json
@@ -222,7 +230,9 @@ def main():
     ok("画面页序抽检：%d/%d 页与底图对应" % (page_match_ok, len(timeline["pages"]) - 1))
 
     # ---- 标准3：女声、清楚 ----
-    voice = (json.load(open(os.path.join(work, "tts.json"))).get("voice") or {})
+    _tts = json.load(open(os.path.join(work, "tts.json")))
+    tts_pages_all = _tts.get("pages") or {}
+    voice = _tts.get("voice") or {}
     if voice.get("name") in cfgmod.FEMALE_VOICES:
         ok("主播音 %s（女声白名单）" % voice["name"])
     else:
@@ -377,6 +387,200 @@ def main():
     if fig_gate_ok + fig_gate_bad:
         ok("指图一致性：%d/%d 段高亮/放大落在所讲的图上"
            % (fig_gate_ok, fig_gate_ok + fig_gate_bad))
+
+    # ---- 指图时间耦合：光标/放大事件必须落在所讲分句/段的时间窗内 ----
+    # （IoU 只查"指的对不对"，不查"指的时间对不对"——旧缺口：光标先跑到
+    #   下一张图、旁白还在讲上一张，IoU 门禁抓不到）
+    q = cfg.get("quality", {})
+    couple_tol = float(q.get("couple_tol_s", 0.7))
+    tc_bad, tc_nobind = 0, 0
+    for pg in timeline["pages"][1:]:
+        segs = pg.get("segments") or []
+        for z in (pg.get("zooms") or []):
+            if z.get("seg") is None:
+                tc_nobind += 1
+                continue
+            si = z["seg"]
+            if si >= len(segs):
+                fail("第%d页放大段绑定段号 %d 越界（手工改过 segments？）"
+                     % (pg["page_no"], si))
+                tc_bad += 1
+                continue
+            seg = segs[si]
+            z0, z1 = z["t"]
+            ov = min(z1, seg["t"][1]) - max(z0, seg["t"][0])
+            if seg.get("region") != "figure" or seg.get("fig") != z.get("fig") \
+                    or ov < 0.5 * (z1 - z0):
+                fail("第%d页放大段 [%s] 与绑定段（图%s，%s）时间不耦合——"
+                     "放大窗口必须落在讲这张图的时间窗内"
+                     % (pg["page_no"], z["t"], z.get("fig"), seg["t"]))
+                tc_bad += 1
+        for k in (pg.get("cursor") or []):
+            if not k.get("click"):
+                continue
+            cl = k.get("cl")
+            if not cl or not cl.get("t"):
+                tc_nobind += 1
+                continue
+            if not (cl["t"][0] - couple_tol <= k["t"] <= cl["t"][1] + couple_tol):
+                fail("第%d页 %.2fs 光标到位超离所讲分句窗 %s（%s…）——"
+                     "鼠标动作与解说不同步"
+                     % (pg["page_no"], k["t"], cl["t"], cl.get("text", "")[:12]))
+                tc_bad += 1
+    if tc_nobind:
+        warn("光标/放大 %d 处缺绑定信息（旧时间轴或纯手工新增）——"
+             "依赖时间轴核对表覆盖，建议重建时间轴拿绑定" % tc_nobind)
+    if tc_bad == 0:
+        ok("指图时间耦合：光标/放大事件均落在所讲分句/段窗口内（±%.1fs）"
+           % couple_tol)
+
+    # ---- 时间轴核对表：逐段核对的强制产物，覆盖率 100% ----
+    review_p = os.path.join(work, "timeline_review.json")
+    review = json.load(open(review_p)) if os.path.exists(review_p) else None
+    if not review:
+        fail("缺 timeline_review.json——视频制作 agent 必须逐段核对并留下判定"
+             "（segments/zooms 全覆盖：{页: {segments: {段号: ok/fixed}, zooms: {...}}}）")
+    else:
+        rp = review.get("pages") or {}
+        miss_seg = miss_zoom = 0
+        for pg in timeline["pages"][1:]:
+            no = str(pg["page_no"])
+            ent = rp.get(no) or {}
+            segs = pg.get("segments") or []
+            miss_seg += sum(1 for i in range(len(segs))
+                            if str(i) not in (ent.get("segments") or {}))
+            zs = pg.get("zooms") or []
+            miss_zoom += sum(1 for i in range(len(zs))
+                             if str(i) not in (ent.get("zooms") or {}))
+        if miss_seg or miss_zoom:
+            fail("时间轴核对表缺覆盖：segments %d 段、zooms %d 段未核对——"
+                 "逐段核对（说的图=指的图、放大=解说对象）不可跳过"
+                 % (miss_seg, miss_zoom))
+        else:
+            n_s = sum(len(p.get("segments") or []) for p in timeline["pages"][1:])
+            n_z = sum(len(p.get("zooms") or []) for p in timeline["pages"][1:])
+            ok("时间轴核对表：segments %d/%d、zooms %d/%d 全覆盖"
+               % (n_s - miss_seg, n_s, n_z - miss_zoom, n_z))
+
+    # ---- 音字同步：词级时间戳必须是对齐产物且与字幕一致 ----
+    sync_tol = float(q.get("sync_tol_s", 0.15))
+    from build_timeline import align_words as _aw, line_times as _lt
+    bad_aligner, bad_line, n_lines_ck = 0, 0, 0
+    for pg in timeline["pages"]:
+        no = pg.get("page_no")
+        tp = tts_pages_all.get(str(no)) or {}
+        if (pg.get("audio_dur") or 0) < 0.5:
+            continue
+        if no == 0 and not tp.get("audio"):
+            # edge 兜底路径：封面开场白由 build_timeline 现场合成，不在 tts.json
+            continue
+        words = tp.get("words") or []
+        if not words or tp.get("aligner") not in ("mms_fa", "edge-wb"):
+            fail("第%s页词级时间戳缺失或为估算（aligner=%s）——音字同步没保证，"
+                 "重跑 align_words.py 后重建时间轴" % (no, tp.get("aligner")))
+            bad_aligner += 1
+            continue
+        text = tp.get("text") or ""
+        aligned = _aw(text, words)
+        if aligned is None:
+            fail("第%s页词级时间戳与旁白原文对不上——align_words 产物过期，"
+                 "重跑 TTS+对齐" % no)
+            bad_aligner += 1
+            continue
+        plines = pg.get("lines") or []
+        times = _lt([l["text"] for l in plines], text, aligned, words,
+                    float(tp.get("dur") or 0))
+        for l, tt2 in zip(plines, times):
+            n_lines_ck += 1
+            if abs(l["t"][0] - tt2[0]) > sync_tol or abs(l["t"][1] - tt2[1]) > sync_tol:
+                fail("第%s页字幕「%s…」时间与词级时间戳偏差 >%.2fs——"
+                     "时间轴与 tts.json 不同步（改过音频没重建时间轴？）"
+                     % (no, l["text"][:12], sync_tol))
+                bad_line += 1
+                break
+    if bad_aligner == 0 and bad_line == 0:
+        ok("音字同步：词级时间戳为真实对齐产物，%d 行字幕与其一致（±%.2fs）"
+           % (n_lines_ck, sync_tol))
+
+    # 成片抽查：字幕行窗口内必须有语音能量（字随声走的最直接证据）
+    sub_probe = [l for l in srt if l["end"] - l["start"] > 1.2]
+    step = max(1, len(sub_probe) // 20)
+    silent = 0
+    for l in sub_probe[::step][:20]:
+        m, _ = mean_volume(ff, video, l["start"] + 0.1, l["end"] - 0.1)
+        if m is None or m < -40:
+            silent += 1
+            fail("%.0fs-%.0fs 字幕「%s…」窗口内无语音能量——字幕与播报不同步"
+                 % (l["start"], l["end"], l["text"][:12]))
+    if silent == 0 and sub_probe:
+        ok("字幕窗口语音能量抽查：%d 行全部有声" % min(20, len(sub_probe)))
+
+    # ---- 语速一致：逐页语速对全片中位数 ----
+    rate_band = float(q.get("rate_band", 0.12))
+    min_sp = float(q.get("rate_min_speech_sec", 8.0))
+    rates = {}
+    for k, tp in tts_pages_all.items():
+        r = tp.get("rate")
+        sp = tp.get("speech_span") or [0, 0]
+        if r and sp[1] - sp[0] >= min_sp and int(k) >= 1:
+            rates[int(k)] = r
+    if len(rates) >= 3:
+        vals = sorted(rates.values())
+        med = vals[len(vals) // 2]
+        out = [no for no, r in rates.items() if abs(r / med - 1) > rate_band]
+        if out:
+            fail("语速不均衡：第 %s 页偏离中位 %.2f 字/s 超 ±%.0f%%（%s）——"
+                 "跑 audio_polish.py 均衡后重建时间轴"
+                 % (",".join(map(str, out)), med, rate_band * 100,
+                    "、".join("%.2f" % rates[n] for n in out)))
+        else:
+            ok("语速一致：%d 页对中位 %.2f 字/s 偏差 ≤±%.0f%%"
+               % (len(rates), med, rate_band * 100))
+    else:
+        warn("有语速数据的页不足 3 页，语速门禁跳过")
+
+    # ---- 响度/音色一致：逐页人声窗口响度极差 + 页间谱相似度 ----
+    loud_band = float(q.get("loudness_band_db", 3.5))
+    page_means = []
+    for pg in timeline["pages"][1:]:
+        if (pg.get("audio_dur") or 0) < 5:
+            continue
+        a0 = pg["t0"] + pg["lead_in"] + 0.3
+        a1 = pg["t0"] + pg["lead_in"] + pg["audio_dur"] - 0.3
+        m, _ = mean_volume(ff, video, a0, a1)
+        if m is not None:
+            page_means.append((pg["page_no"], m))
+    if len(page_means) >= 3:
+        spread = max(m for _, m in page_means) - min(m for _, m in page_means)
+        if spread > loud_band:
+            fail("逐页人声响度极差 %.1f dB 超 %.1f dB（%s）——跑 audio_polish.py "
+                 "响度对齐后 --assemble-only 重混"
+                 % (spread, loud_band,
+                    "、".join("p%d:%.1f" % x for x in page_means[:6])))
+        else:
+            ok("响度一致：%d 页人声窗口极差 %.1f dB ≤ %.1f dB"
+               % (len(page_means), spread, loud_band))
+
+    mfccs = {int(k): tp.get("mfcc") for k, tp in tts_pages_all.items()
+             if tp.get("mfcc") and int(k) >= 1}
+    if len(mfccs) >= 3:
+        import math
+        def _cos(a, b):
+            na, nb = np.linalg.norm(a), np.linalg.norm(b)
+            return float(np.dot(a, b) / (na * nb)) if na and nb else 0.0
+        mat = np.array(list(mfccs.values()))
+        med_vec = np.median(mat, axis=0)
+        sims = {no: _cos(np.array(v), med_vec) for no, v in mfccs.items()}
+        low = {no: s for no, s in sims.items()
+               if s < float(q.get("timbre_min_cos", 0.965))}
+        if low:
+            warn("音色相似度低：第 %s 页谱向量偏离中位（%s）——整页重合成"
+                 "或换固定 seed；谱指标是代理，人耳复核"
+                 % (",".join(map(str, sorted(low))),
+                    "、".join("%.3f" % low[n] for n in sorted(low))))
+        else:
+            ok("音色一致：%d 页谱向量与中位相似度 ≥%.3f"
+               % (len(mfccs), float(q.get("timbre_min_cos", 0.965))))
 
     # ---- 全片身份清零：字幕 + 页面文本 + 封面文案都不得出现单位/汇报人字样 ----
     IDENTITY_HARD = re.compile(

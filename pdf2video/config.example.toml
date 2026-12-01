@@ -12,8 +12,22 @@ volume = "+0%"
 model_dir = ""                  # CosyVoice2 模型目录（真实路径只写 config.toml；留空自动发现）
 speaker = "中文女"               # sft 模式内置说话人；cross 模式留空走克隆
 prompt_voice = "zh-CN-XiaoyiNeural"  # 克隆提示音（用户选定 cosy2_xiaoyi 晓伊版）
+prompt_wav = ""                 # 换真人录音做克隆源：填 wav 路径（提升自然度；留空用 edge 生成）
 speed = 1.0
+seed = 20261201                 # 采样种子（每页 +页号）：页间听感一致、重跑同结果
 threads = 96
+
+[quality]                    # 三致性门禁与音频后处理（语速/响度/音色页页一致）
+rate_band = 0.12                 # 逐页语速对中位数最大偏差（超了报错）
+rate_fix_trigger = 0.06          # audio_polish 开始做时间缩放的阈值
+rate_atempo_max = 0.15           # atempo 限幅（±15% 内听感无差）
+rate_min_speech_sec = 8.0        # 短页不参与语速均衡
+lufs_target = -19.0              # 逐页响度对齐目标
+lufs_gain_max = 6.0              # 单页增益限幅
+loudness_band_db = 3.5           # 成片逐页响度极差上限
+sync_tol_s = 0.15                # 字幕时间与词级时间戳允许偏差
+couple_tol_s = 0.7               # 光标到位偏离分句窗容差
+timbre_min_cos = 0.965           # 页间谱相似度预警线（代理指标，只警告）
 
 [bgm]                        # 背景音乐：默认关闭（用户定稿：纯人声解说，不加背景音乐）
 enabled = false                 # 想启用改 true：铺轻音乐并跟人声闪避

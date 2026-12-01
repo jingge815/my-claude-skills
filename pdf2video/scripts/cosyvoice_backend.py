@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""CosyVoice2 本地 TTS 后端（CPU 推理，无 GPU 环境的豆包级女声方案）。
+"""CosyVoice2 本地 TTS 后端（CPU 推理，无 GPU 环境的女声方案）。
 
 - 模型：CosyVoice2-0.5B（约 3.5GB，modelscope 下载，路径自动发现 + config 可覆盖）；
-- 推理：torch CPU 多线程（按机器核数配置）；句级合成——旁白按句切开逐句合成，
-  每句拿真实音频时长，句内按字数分配给分句（字幕行对齐用）；
+- 推理：torch CPU 多线程（按机器核数配置）；**整页一次合成**——句间停顿交给
+  模型，韵律连贯、页内语速与音色一致（逐句切开拼接会造成忽快忽慢、页间漂移）；
+  词级时间戳不再由本后端提供，统一走 align_words.py 强制对齐；
+- 每页固定采样 seed（base_seed + 页号）：重跑同结果、页间听感一致；
 - 说话人：优先内置「中文女」（sft 模式），模型无内置说话人时退 cross_lingual
-  零样本克隆（提示音走 edge-tts 现生成一次并缓存）；
+  零样本克隆（提示音走 edge-tts 现生成一次并缓存；config 可指 prompt_wav
+  换真人录音克隆源，质量上限由提示音决定）；
 - B0 验收门：--bench 实测 CPU 合成速率（RTF）。**RTF > 8 视为不可用**，
   调用方退回 edge-tts 后端并在报告注明。
 """
 
 import os
-import re
 import sys
 import wave
 
 import numpy as np
 
-SENT_SPLIT = re.compile(r"(?<=[。！？；])")
 MODEL_CANDIDATES = [
     "/data/user_data/jgfeng/models/CosyVoice2-0.5B",
     os.path.expanduser("~/models/CosyVoice2-0.5B"),
@@ -52,15 +53,16 @@ def _setup_repo():
 
 
 class CosyBackend:
-    """句级合成后端。load() 一次，synth_sentences() 反复调用。"""
+    """整页合成后端。load() 一次，synth() 反复调用。"""
 
     def __init__(self, model_dir=None, speaker="中文女", speed=1.0, threads=0,
-                 prompt_voice="zh-CN-XiaoyiNeural"):
+                 prompt_voice="zh-CN-XiaoyiNeural", prompt_wav=None):
         self.model_dir = find_model_dir(model_dir)
         if not self.model_dir:
             raise SystemExit("找不到 CosyVoice2-0.5B 模型目录（先跑 modelscope 下载）")
         self.speaker = speaker
         self.prompt_voice = prompt_voice   # cross 模式用该 edge 女声生成克隆提示音
+        self.prompt_wav = prompt_wav       # 显式提示音文件（真人录音克隆源），优先于 edge 生成
         self.speed = speed
         self.model = None
         self.mode = None       # 'sft' | 'cross'
@@ -82,7 +84,9 @@ class CosyBackend:
             self.mode = "sft"
         else:
             self.mode = "cross"
-            self._prompt = self._ensure_prompt_wav()
+            self._prompt = (self.prompt_wav if self.prompt_wav
+                            and os.path.exists(self.prompt_wav)
+                            else self._ensure_prompt_wav())
         return self
 
     def _ensure_prompt_wav(self):
@@ -106,9 +110,11 @@ class CosyBackend:
         asyncio.run(gen())
         return path
 
-    def synth_sentence(self, text):
-        """合成一句 → (int16 numpy, sr)。失败返回 None。"""
-        import torchaudio
+    def synth(self, text, seed=None):
+        """整页一次合成 → int16 numpy。seed 固定采样（页间一致、重跑同结果）。"""
+        if seed is not None:
+            import torch
+            torch.manual_seed(int(seed))
         chunks = []
         if self.mode == "sft":
             gen = self.model.inference_sft(text, self.speaker,
@@ -125,21 +131,10 @@ class CosyBackend:
         a = torch.cat(chunks, dim=1).squeeze(0).numpy()
         return np.clip(a * 32767, -32767, 32767).astype(np.int16)
 
+    # 兼容旧调用名（bench / 早期脚本）
     def synth_sentences(self, text):
-        """按句合成。返回 (全部音频 int16 拼接, [(句文本, 偏移秒, 时长秒), ...])。"""
-        sents = [s for s in SENT_SPLIT.split(text) if s.strip()]
-        audio_all, times, off = [], [], 0.0
-        for s in sents:
-            a = self.synth_sentence(s.strip())
-            if a is None:
-                continue
-            dur = len(a) / SR
-            times.append((s.strip(), off, dur))
-            audio_all.append(a)
-            off += dur
-        if not audio_all:
-            return None, []
-        return np.concatenate(audio_all), times
+        a = self.synth(text)
+        return (a, [(text, 0.0, len(a) / SR)]) if a is not None else (None, [])
 
 
 def write_wav(path, audio_int16, sr=SR):
@@ -182,13 +177,15 @@ def find_repo_python():
 
 
 def run_job(job_path):
-    """批量作业：装载一次，合成全部页，写 wav + 时间戳 JSON。
+    """批量作业：装载一次，整页合成全部页，写 wav + 汇总 JSON。
 
-    job = {"pages": [{"no": 1, "text": "..."}, ...],
+    job = {"pages": [{"no": 1, "text": "...", "speed": 1.0, "seed": 101}, ...],
            "out_dir": "...", "speaker": "中文女", "threads": 96,
-           "model_dir": null}
+           "model_dir": null, "prompt_voice": "...", "prompt_wav": null,
+           "seed": 100}
     输出：out_dir/audio/pageNN.wav 与 out_dir/tts_cosy.json
-          （pages: {"no": {"dur", "sentences": [[text, off, dur], ...], "backend": "cosyvoice"}}）
+          （pages: {"no": {"dur", "audio", "seed", "backend": "cosyvoice"}}；
+          词级时间戳由 align_words.py 强制对齐写入 tts.json，本作业不管）
     """
     import json as _json
     import time as _time
@@ -196,33 +193,40 @@ def run_job(job_path):
     out_dir = os.path.abspath(job["out_dir"])
     audio_dir = os.path.join(out_dir, "audio")
     os.makedirs(audio_dir, exist_ok=True)
-    bk = CosyBackend(model_dir=job.get("model_dir"),
-                     speaker=job.get("speaker", "中文女"),
-                     speed=float(job.get("speed", 1.0)),
-                     threads=int(job.get("threads", 96)),
-                     prompt_voice=job.get("prompt_voice",
-                                          "zh-CN-XiaoyiNeural")).load()
+    base_seed = int(job.get("seed", 0) or 0)
+    bk_kwargs = dict(
+        model_dir=job.get("model_dir"),
+        speaker=job.get("speaker", "中文女"),
+        speed=float(job.get("speed", 1.0)),
+        threads=int(job.get("threads", 96)),
+        prompt_voice=job.get("prompt_voice", "zh-CN-XiaoyiNeural"),
+        prompt_wav=job.get("prompt_wav"))
+    bk = CosyBackend(**bk_kwargs).load()
     result = {"backend": "cosyvoice", "speaker": bk.speaker, "mode": bk.mode,
               "pages": {}}
     for pg in job["pages"]:
         text = pg["text"]
         if not text.strip():
-            result["pages"][str(pg["no"])] = {"dur": 0.0, "sentences": [], "audio": None}
+            result["pages"][str(pg["no"])] = {"dur": 0.0, "audio": None}
             continue
+        bk.speed = float(pg.get("speed", job.get("speed", 1.0)))
+        seed = pg.get("seed")
+        if seed is None:
+            seed = base_seed + int(pg["no"]) if base_seed else None
         t0 = _time.time()
-        audio, times = bk.synth_sentences(text)
+        audio = bk.synth(text, seed=seed)
         if audio is None:
             raise SystemExit("CosyVoice 合成失败（第%d页）" % pg["no"])
         wav = os.path.join(audio_dir, "page%02d.wav" % pg["no"])
         write_wav(wav, audio)
         result["pages"][str(pg["no"])] = {
             "dur": round(len(audio) / SR, 3),
-            "sentences": [[t, round(o, 3), round(d, 3)] for t, o, d in times],
             "audio": os.path.basename(wav),
+            "seed": seed,
             "rtf": round(_time.time() - t0, 1),
         }
-        print("  第%d页 %.1fs 音频（合成 %.0fs）" % (pg["no"], len(audio) / SR,
-                                                  _time.time() - t0), flush=True)
+        print("  第%d页 %.1fs 音频（合成 %.0fs，seed=%s）"
+              % (pg["no"], len(audio) / SR, _time.time() - t0, seed), flush=True)
     _json.dump(result, open(os.path.join(out_dir, "tts_cosy.json"), "w"),
                ensure_ascii=False, indent=1)
     print("JOB_DONE")

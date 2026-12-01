@@ -4,7 +4,7 @@
 
 为什么要有这一步（用户定稿的四条规则）：
   1. 视频开场已有封面卡（标题+亮点+出处），PPT 的「一.论文概述」页与它内容重复
-     ——视频版删除该页，其旁白要点由讲解 agent 并入封面开场白与背景页开场；
+     ——视频版删除该页，其旁白要点由适配 agent 并入封面开场白与背景页开场；
   2. PPT 封面页的 汇报人/日期/单位 槽位全部清空，且**连「汇报人/单位」字样都不出现**
      （视频里不自我介绍、不报单位）；顶层加 no_identity 标志，build_ppt 据此
      连封面信息框、结束页机构 logo 一起移除；
@@ -13,7 +13,8 @@
      ××大学/××研究所……），出现即报错，由适配 agent 改写掉。
 
 本脚本只做机械部分（删页/清字段/删 URL 句/重编号）+ 残留校验；
-删除概述页后的旁白衔接、通顺性由讲解 agent 审读改写（改写提示写进 adapt_notes.json）。
+删除概述页后的旁白衔接由适配 agent 细微调整——底稿旁白已过 pdf2ppt 审核
+（演讲稿底本），只做视频必需的改动、不重写（调整提示写进 adapt_notes.json）。
 
 用法：
     python3 adapt_content.py --content <PDF名>_ppt/content.json --out <视频工作目录>
@@ -177,7 +178,7 @@ def main():
         print("  [适配][警告] %s" % w)
     if bad:
         raise SystemExit(1)
-    print("下一步：讲解 agent 按 adapt_notes.json 审读旁白衔接与人话，改完 narration 再跑 --check")
+    print("下一步：适配 agent 按 adapt_notes.json 微调旁白衔接与匿名化措辞（不重写底稿），改完 narration 再跑 --check")
 
 
 if __name__ == "__main__":

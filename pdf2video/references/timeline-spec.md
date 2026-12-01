@@ -32,8 +32,8 @@
 | lines | 字幕行：`{"text", "t":[全局起,全局止], "page"}`（供 srt 与门禁） |
 | segments | 讲解段：`{"t":[页内起,止], "text", "region", "fig"}` |
 | regions | 该页区域几何（1080p 像素）：title/body/summary/figures[] |
-| cursor | 光标关键帧：`{"t","x","y","click","fade_out"}`（页内时间） |
-| zooms | 局部放大：`{"t":[起,止], "box":[x,y,w,h]}`（页内时间） |
+| cursor | 光标关键帧：`{"t","x","y","click","fade_out"}`（页内时间）；到位帧带 `cl`（绑定的分句文本与时间窗——时间耦合门禁依据） |
+| zooms | 局部放大：`{"t":[起,止], "box":[x,y,w,h], "fig", "seg"}`（页内时间；fig/seg 为绑定图与讲解段——时间耦合门禁依据） |
 
 ## region 取值
 
@@ -70,3 +70,24 @@
 
 改完只重渲染受影响的页：`render_video.py --render-only --only <idx>`，
 再 `--assemble-only` 合成，最后重跑 check_video.py。
+
+## timeline_review.json（核对强制产物）
+
+视频制作 agent 逐段核对后**必须**留下判定，check_video 校验覆盖率 100%
+（segments 与 zooms 逐条都有判定才放行——"看过了"不算，要有产物）：
+
+```json
+{"pages": {"3": {"segments": {"0": "ok", "1": "fixed"},
+                  "zooms": {"0": "fixed"}},
+           "7": {"segments": {"0": "ok"}, "zooms": {}}}}
+```
+
+- `ok`：自动分派正确，未改；
+- `fixed`：核对时发现问题并已修（对应 timeline.json 里已改好）。
+
+## 时间轴重建后：脚本化重放手工校准
+
+任何原因重跑 build_timeline（改断行/改音频/改配置）都会清掉手工校准。
+核对 agent 留下的编辑必须写成**重放脚本**（每条编辑先断言基线值再改，
+基线漂移立即报错而不是静默覆盖），重建后先 diff 段边界、再重放校准、
+受影响页 `--render-only` 重渲染。此为标准步骤，不省略。

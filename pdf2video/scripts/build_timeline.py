@@ -303,19 +303,29 @@ def main():
         opening = (cfg["cover"].get("opening_line") or "").strip()
         audio_dir = os.path.join(work, "audio")
         os.makedirs(audio_dir, exist_ok=True)
-        cov_audio = os.path.join(audio_dir, "cover_open.mp3")
         cov_dur = 0.0
         cov_words = []
-        if opening:
-            from tts_narration import clean_for_tts, synth_page, probe_dur
-            import tts_narration as _tn
-            _tn._WORK_DIR[0] = work   # 开场白也过正音表（pron.json）
-            import imageio_ffmpeg as _iff
-            voice = tts.get("voice", cfg["voice"])
-            spoken_open, _ = clean_for_tts(opening)
-            if not os.path.exists(cov_audio):
-                cov_words = asyncio.run(synth_page(spoken_open, voice, cov_audio, 0))
-            cov_dur = probe_dur(_iff.get_ffmpeg_exe(), cov_audio)
+        # 优先用 tts.json 第 0 页：cosyvoice 后端与全片同一音色
+        # （旧版开场白现场走 edge 合成，音色与正文不一致）
+        tts0 = tts.get("pages", {}).get("0") or {}
+        if tts0.get("audio") and os.path.exists(
+                os.path.join(audio_dir, tts0["audio"])):
+            cov_audio = os.path.join(audio_dir, tts0["audio"])
+            cov_dur = float(tts0.get("dur") or 0.0)
+            cov_words = tts0.get("words") or []
+            opening = tts0.get("text") or opening
+        else:
+            cov_audio = os.path.join(audio_dir, "cover_open.mp3")
+            if opening:
+                from tts_narration import clean_for_tts, synth_page, probe_dur
+                import tts_narration as _tn
+                _tn._WORK_DIR[0] = work   # 开场白也过正音表（pron.json）
+                import imageio_ffmpeg as _iff
+                voice = tts.get("voice", cfg["voice"])
+                spoken_open, _ = clean_for_tts(opening)
+                if not os.path.exists(cov_audio):
+                    cov_words = asyncio.run(synth_page(spoken_open, voice, cov_audio, 0))
+                cov_dur = probe_dur(_iff.get_ffmpeg_exe(), cov_audio)
         cover_lines = split_lines(opening, max_chars) if opening else []
         cov_times = line_times(cover_lines, opening, align_words(opening, cov_words),
                                cov_words, cov_dur)
@@ -324,7 +334,8 @@ def main():
         pages.append({
             "idx": 0, "page_no": 0, "kind": "video-cover", "t0": 0.0,
             "title": meta.get("main_title", content.get("title", "")),
-            "slide": "cover/cover_2x.png", "audio": "audio/cover_open.mp3",
+            "slide": "cover/cover_2x.png",
+            "audio": "audio/" + os.path.basename(cov_audio) if cov_audio else None,
             "audio_dur": round(cov_dur, 3),
             "lead_in": 0.6, "lead_out": max(1.0, dur - cov_dur - 0.6),
             "ken_burns": True,
@@ -357,9 +368,23 @@ def main():
         n_figs = len(regs.get("figures") or [])
 
         lines = split_lines(text, max_chars)
-        # 纯标点行（硬切残留的孤立逗号等）没有可念内容，丢弃——
-        # 逐字还原校验按去标点比对，不受影响
-        lines = [ln for ln in lines if re.search(r"[\w\u4e00-\u9fff]", ln)]
+        # 纯标点行（硬切残留的孤立逗号/右括号等）悬挂到上一行行尾——
+        # 行首禁则的标准解法是标点悬挂，不能丢弃：字幕必须逐字还原旁白
+        # （check_video 门禁2 逐字比对，丢字即错）
+        fixed_lines, carry = [], ""
+        for ln in lines:
+            if not re.search(r"[\w\u4e00-\u9fff]", ln):
+                carry += ln
+                continue
+            if fixed_lines:
+                fixed_lines[-1] += carry    # 标点悬挂上一行行尾
+            else:
+                ln = carry + ln             # 开头就是纯标点（罕见）：挂下一行行首
+            fixed_lines.append(ln)
+            carry = ""
+        if fixed_lines and carry:
+            fixed_lines[-1] += carry
+        lines = fixed_lines
         figs_meta = fig_meta_list(pg)
         aligned = align_words(text, words)
         times = line_times(lines, text, aligned, words, audio_dur)
@@ -399,7 +424,7 @@ def main():
                     return False
             return True
 
-        for seg in segments:
+        for si, seg in enumerate(segments):
             if not (seg["region"] == "figure" and seg["fig"] is not None
                     and seg["t"][1] - seg["t"][0] >= zoom_min
                     and regs["figures"] and regs["figures"][seg["fig"]]):
@@ -438,7 +463,9 @@ def main():
             zt1 = min(audio_dur + lead_in + lead_out, seg["t"][1] + 0.35)
             zooms.append({"t": [round(zt0, 2), round(zt1, 2)],
                           "box": [round(box[0], 1), round(box[1], 1),
-                                  round(zw, 1), round(zh, 1)]})
+                                  round(zw, 1), round(zh, 1)],
+                          # 绑定信息：check_video 时间耦合门禁的校验依据
+                          "fig": seg["fig"], "seg": si})
         # 相邻同框放大段合并（间隙 <1.2s 视为连续讲述同一张图），避免来回推拉
         merged = []
         for z in zooms:
@@ -496,7 +523,10 @@ def main():
                     t0 += d
             tx, ty = target_point(clauses[0]["text"], clauses[0]["region"], clauses[0].get("fig"))
             cursor.append({"t": round(enter_t, 2), "x": cx, "y": cy, "click": False})
-            cursor.append({"t": round(enter_t + 0.65, 2), "x": tx, "y": ty, "click": True})
+            cursor.append({"t": round(enter_t + 0.65, 2), "x": tx, "y": ty, "click": True,
+                           "cl": {"text": clauses[0]["text"],
+                                  "t": [round(clauses[0]["t"][0], 2),
+                                        round(clauses[0]["t"][1], 2)]}})
             px, py = tx, ty
             for cl in clauses[1:]:
                 tx, ty = target_point(cl["text"], cl["region"], cl.get("fig"))
@@ -504,7 +534,9 @@ def main():
                 if abs(tx - px) + abs(ty - py) > 40 and en - st >= 1.5:
                     mv = min(1.0, max(0.45, (en - st) * 0.35))
                     cursor.append({"t": round(st, 2), "x": px, "y": py, "click": False})
-                    cursor.append({"t": round(st + mv, 2), "x": tx, "y": ty, "click": True})
+                    cursor.append({"t": round(st + mv, 2), "x": tx, "y": ty, "click": True,
+                                   "cl": {"text": cl["text"],
+                                          "t": [round(st, 2), round(en, 2)]}})
                     px, py = tx, ty
         cursor.append({"t": round(seg_dur - 0.35, 2), "x": cursor[-1]["x"] if cursor else 1980,
                        "y": cursor[-1]["y"] if cursor else 760, "click": False, "fade_out": True})

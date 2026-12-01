@@ -319,6 +319,11 @@ def assemble(timeline, work, content, cfg, title):
 
     # 2) 人声轨：逐页按页起始偏移，amix 相加
     # 注意输入编号：noaudio 占 ffmpeg 输入 0，旁白从 1 起，滤镜标签要跟着偏移
+    # 每页先过自己的响度增益（audio_polish 测得，页间听感一致；无则 0dB）
+    tts_pages = {}
+    tts_path = os.path.join(work, "tts.json")
+    if os.path.exists(tts_path):
+        tts_pages = (json.load(open(tts_path)).get("pages") or {})
     inputs, filters = [], []
     narr_labels = []
     fi = 0   # ffmpeg 输入索引（0 已被 noaudio 占用）
@@ -328,10 +333,12 @@ def assemble(timeline, work, content, cfg, title):
         apath = os.path.join(work, pg["audio"])
         if not os.path.exists(apath):
             continue
+        g = float((tts_pages.get(str(pg.get("page_no"))) or {}).get("gain_db") or 0.0)
         inputs += ["-i", apath]
         fi += 1
         delay_ms = int(round((pg["t0"] + pg["lead_in"]) * 1000))
-        filters.append("[%d]adelay=%d:all=1[v%d]" % (fi, delay_ms, pg["idx"]))
+        filters.append("[%d]volume=%+.1fdB,adelay=%d:all=1[v%d]"
+                       % (fi, g, delay_ms, pg["idx"]))
         narr_labels.append("[v%d]" % pg["idx"])
     if not narr_labels:
         raise SystemExit("没有任何旁白音频，先跑 tts_narration.py")
@@ -409,10 +416,13 @@ def assemble(timeline, work, content, cfg, title):
         print(r.stderr[-3000:], file=sys.stderr)
         raise SystemExit("合成失败（ffmpeg 返回 %d）" % r.returncode)
 
-    # 字幕软文件也作为交付物
+    # 字幕软文件交付物：必须是真 SRT（build_timeline 的 subtitles.srt）；
+    # 烧录用的是 .ass（libass 全量样式），不能冒名 .srt 交付
+    true_srt = os.path.join(work, "subtitles.srt")
+    src_srt = true_srt if os.path.exists(true_srt) else srt
     safe_srt = os.path.join(work, "%s-字幕.srt" % safe)
-    if os.path.abspath(srt) != os.path.abspath(safe_srt):
-        subprocess.run(["cp", srt, safe_srt], check=False)
+    if os.path.abspath(src_srt) != os.path.abspath(safe_srt):
+        subprocess.run(["cp", src_srt, safe_srt], check=True)
 
     report = {"video": out_mp4, "total_dur": total,
               "pages": [{"idx": p["idx"], "kind": p["kind"], "t0": p["t0"],
