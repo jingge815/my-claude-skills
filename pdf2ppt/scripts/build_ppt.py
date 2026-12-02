@@ -8,8 +8,7 @@
 模板含 5 张蓝图（cover / text-left / status / figure-left / closing），
 同一 kind 的页可无限复用，论文方法、实验要几页就给几页。
 文本填进既有槽位；图表槽把模板的「图/表」色块换成论文原图（位图嵌入）
-或按主题色绘制的原生形状。正文字号按文本框几何与字数在 12–18 磅之间自适应，
-不改母版/背景/配色。
+或按主题色绘制的原生形状。正文一级/二级固定为 18/16 磅，不改母版/背景/配色。
 
 图表绘制需要 Pillow；未安装时图表槽退回文字说明，并在校验里提示。
 
@@ -54,7 +53,7 @@ SLOT_SUMMARY = "文本框 33"
 # 一级标题楷体 18 磅，二级楷体 16 磅，按模板段落的缩进，不再自适应缩放
 LEVEL1_PT = 18
 LEVEL2_PT = 16
-BULLET_L1 = "▶"   # 一级要点项目符号（实心三角）
+BULLET_L1 = "◆"   # 一级要点项目符号（实心菱形；ukai/楷体渲染层缺 ▶►▪ 字形会出 tofu）
 BULLET_L2 = "●"   # 二级要点项目符号（实心圆点）
 BODY_FACE = ("楷体", "楷体")
 FIG_PLACEHOLDER = "图/表"
@@ -80,7 +79,7 @@ TEMPLATE_SUMMARY_CHARS = 74
 CLOSING_SUMMARY_CHARS = 90  # 结束语收尾句要写足单位优势，允许更长
 
 
-# 论文总结的内容页都要写清「原理/结论 + 依据」，主句统一放宽到 44 字
+# 三类内容页统一使用可带引用编号的 24 字宽上限
 LONG_POINT_KINDS = ("text-left", "status", "figure-left")
 
 
@@ -102,16 +101,13 @@ def summary_char_limit(page):
     if page.get("kind") in ("text-left", "figure-left"):
         return TEMPLATE_SUMMARY_CHARS
     return MAX_SUMMARY_CHARS
-# 30 分钟演讲：按每分钟 200 字折算 25–30 分钟，目标 5500–6500，硬上限 7000
-NARRATION_MIN = 5000
-NARRATION_MAX = 7000
+# 统一长讲预算：按每分钟 200 字折算 50–60 分钟，目标 10000–12500，硬上限 13000
+NARRATION_MIN = 10000
+NARRATION_MAX = 13000
 
 
 def set_video_budgets():
-    """视频长讲版预算（pdf2video 调用时 --video）：页数与旁白按 45–60 分钟规划。"""
-    global MIN_PAGES, MAX_PAGES, NARRATION_MIN, NARRATION_MAX
-    MIN_PAGES, MAX_PAGES = 28, 40
-    NARRATION_MIN, NARRATION_MAX = 9000, 13000
+    """兼容占位（pdf2video 调用时 --video）：预算已统一为长讲版，此函数不再改变预算。"""
 BODY_PT_DEFAULT = 16
 BODY_PT_MIN = 12
 BODY_PT_MAX = 18
@@ -149,12 +145,6 @@ SUMMARY_TOP = {
     "text-left": 17.05,
     "figure-left": 17.05,
 }
-COVER_META_PT = 20        # 封面「汇报人 / 单位 / 日期」三行
-# 封面右下角文本框：模板框偏小，三行 20 磅放不下，这里整体加高
-COVER_META_X = int(round(21.2 / CM_PER_EMU))
-COVER_META_Y = int(round(14.75 / CM_PER_EMU))
-COVER_META_CX = int(round(11.4 / CM_PER_EMU))
-COVER_META_CY = int(round(3.35 / CM_PER_EMU))
 # 图在左、字在右时，正文左沿按「图右沿 + 间隙」定，贴回图边。
 # 模板把正文放在 23.06，离图 4 cm，中间空一大条。
 FIGURE_RIGHT = {
@@ -274,7 +264,7 @@ def norm_lang(rpr):
 def build_paragraph(para_tpl, runs, sz=None, typeface=None, bullet=None):
     """克隆模板段落，替换其中的文本 run。
 
-    bullet 给正文要点用：{"char": "▶", "marL_cm": 1.0, "hang_cm": 1.0}
+    bullet 给正文要点用：{"char": "◆", "marL_cm": 1.0, "hang_cm": 1.0}
     —— 整段 pPr 重写为「项目符号 + 悬挂缩进」，marL_cm 是文字起始位置，
     符号挂在 marL-hang_cm 处。None 则保留模板 pPr 原样（标题/备注等）。
     正文只有标签 run（style 带 keep_u）保留下划线，其余 run 一律去掉。
@@ -431,8 +421,7 @@ def split_point(text):
     return None, text
 
 
-# 重点标记：{{...}} 渲染为红色加粗，**...** 渲染为加粗。写到 check_ppt 的规则：
-# 每个内容页至少一处 {{...}}，关键数字/方法名/结论词用它标出来。
+# 重点标记：{{...}} 渲染为红色加粗，**...** 渲染为加粗；按需使用，不设每页数量门槛。
 EMPH_RE = re.compile(r"\{\{(.+?)\}\}|\*\*(.+?)\*\*")
 EMPH_RED = "C00000"
 
@@ -832,41 +821,19 @@ def build_slide(tpl_xml, page):
         presenter = page.get("presenter", "")
         date = page.get("date", "")
         org = page.get("org", "")
-        if not (presenter.strip() or date.strip() or org.strip()):
-            # 匿名模式（视频版 no_identity 清空三槽）：信息框整个移除，
-            # 不留「汇报人：」「单位：」空标签
-            xml = remove_shape(xml, "文本框 3")
-            return xml
-        xml = set_shape_box(
-            xml,
-            "文本框 3",
-            x=COVER_META_X,
-            y=COVER_META_Y,
-            cx=COVER_META_CX,
-            cy=COVER_META_CY,
-        )
-        # 三行：汇报人 / 单位 / 日期
-        meta_specs = [
-            (0, [("汇报人：" + presenter, 0)]),
-            (0, [("单位：" + org, 0)]),
-            (1, [(date, 0)]),
-        ]
-        xml = fill_shape_mixed(
-            xml,
-            "文本框 3",
-            meta_specs,
-            [COVER_META_PT, COVER_META_PT, COVER_META_PT],
-            typeface=("楷体", "Times New Roman"),
-        )
-        xml = set_autofit(xml, "文本框 3", "noAutofit")
+        # 规范：pdf2ppt 封面无汇报人/单位自我介绍（发表信息走副标题）——
+        # 三槽块无条件移除，不留「汇报人：」「单位：」标签；配置了这些字段
+        # 由 check_ppt 在 content.json 层报错（避免静默丢弃）
+        del presenter, date, org
+        xml = remove_shape(xml, "文本框 3")
         return xml
 
     if kind == "closing":
         # 要点回顾页：Take-away（可 {{红粗}}）+ 出处一行；底部固定「感谢聆听」居中
         xml = tpl_xml
-        if page.get("_no_identity"):
-            # 匿名模式（视频版）：移除模板自带的机构 logo 图片，全片不出现单位标识
-            xml = re.sub(r"<p:pic>.*?</p:pic>", "", xml, flags=re.S)
+        # 模板自带的机构 logo 图片一律移除（模板残留，与论文无关；
+        # 全片不出现单位标识——非视频版也一样）
+        xml = re.sub(r"<p:pic>.*?</p:pic>", "", xml, flags=re.S)
         title = title or "要点回顾"
         xml = fill_shape(xml, "标题 1", [(0, [(title, 0)])])
         summary = page.get("summary")
@@ -1037,7 +1004,7 @@ def build_slide(tpl_xml, page):
     # 模板这一页没有二级段落时，就复用一级段落模板（pPr 由 bullet 参数整体重写）
     lvl2 = lvl2_idx if lvl2_idx is not None else lvl1
 
-    # 正文格式（check_ppt 与 template-spec 同步）：一级 ▶ 18 磅、文字 1.0 cm 起；
+    # 正文格式（check_ppt 与 template-spec 同步）：一级 ◆ 18 磅、文字 1.0 cm 起；
     # 二级 ● 16 磅、文字 = 一级文字 + 2 个 16 磅字宽（约 2.13 cm）。
     lvl1_bullet = {"char": BULLET_L1, "marL_cm": 1.0, "hang_cm": 1.0}
     lvl2_bullet = {"char": BULLET_L2, "marL_cm": 2.13, "hang_cm": 1.13}
@@ -1281,8 +1248,8 @@ def build(content, template_path, out_path, narration_out=None):
         page["_no_identity"] = no_identity
 
         # 图的尺寸取模板蓝图里各个矩形的真实尺寸，画布按这个尺寸排。
-        # 单图槽的版式（text-left / figure-left）给了 2~3 组图时，把槽上下切分，
-        # 一组一格——稀疏页（图小字少）靠这个补第二张图，页面才饱满。
+        # 单图槽版式确有多组增量证据时，2 组上下切分、3 组上一下二；
+        # 是否给多组图由论证需要决定，不为填满版面补图。
         slots = []
         tpl_xfrm = None
         for name in KIND_SLOTS.get(kind, {}).get("figures", []):
@@ -1447,7 +1414,7 @@ def build(content, template_path, out_path, narration_out=None):
 
     if narration_out:
         write_narration(pages, narr, narration_out, doc_title=content.get("title"))
-    return report(pages, narr, out_path)
+    return report(pages, narr, out_path, video_adapted=bool(content.get("no_identity")))
 
 
 def prepare_figure(page, index, media_dir):
@@ -1543,9 +1510,12 @@ def write_narration(pages, narr, path, doc_title=None):
 # 论文总结固定八节：标题前缀必须按此顺序出现（同节可多页）
 SECTION_ORDER = ["一.论文概述", "二.研究背景", "三.研究问题", "四.传统研究现状",
                  "五.本文研究方法", "六.示例说明", "七.实验结果", "八.总结"]
-# 各节最少页数：方法要有原理页 + 步骤页，示例说明至少 1 页，实验要主结果 + 分析
-SECTION_MIN_PAGES = {"五.本文研究方法": 3, "六.示例说明": 2, "七.实验结果": 3}
-MIN_PAGES, MAX_PAGES = 18, 26
+# 各节页数区间：现状 = 1 总览页 + 每类一页（≥2 类）；方法 = 总体框架原理页 + 每部分一页（3–8）；
+# 示例说明是助讲（≤4）；实验要主结果 + 分析
+SECTION_MIN_PAGES = {"四.传统研究现状": 3, "五.本文研究方法": 3, "六.示例说明": 2,
+                     "七.实验结果": 3}
+SECTION_MAX_PAGES = {"四.传统研究现状": 6, "五.本文研究方法": 8, "六.示例说明": 4}
+MIN_PAGES, MAX_PAGES = 28, 40
 REFS_MAX_ENTRIES = 10   # 参考文献页最多 10 条（只列 PPT 里引用过的）
 
 
@@ -1559,13 +1529,12 @@ def check_content_rules(index, page):
         if not title.strip():
             out.append("第%d页：封面缺论文题目（中文译名，可括注英文原题）" % index)
         # 匿名模式（视频版 no_identity）三槽全空是刻意设计，不校验汇报人/日期
-        anonymous = page.get("_no_identity") or not any(
-            (page.get(f) or "").strip() for f in ("presenter", "date", "org"))
-        if not anonymous:
-            if not (page.get("presenter") or "").strip():
-                out.append("第%d页：封面缺 `presenter`，右下角会只剩一个「汇报人：」" % index)
-            if not (page.get("date") or "").strip():
-                out.append("第%d页：封面缺 `date`，右下角日期会空着" % index)
+        # 封面不做汇报人/单位自我介绍（三槽块已无条件移除）；
+        # 配置了 presenter/org 属于规范违规，check_ppt 会报错
+        for f, label in (("presenter", "汇报人"), ("org", "单位"), ("date", "日期")):
+            if (page.get(f) or "").strip():
+                out.append("第%d页：封面配置了 `%s`——规范是无汇报人/单位自我介绍，"
+                           "发表信息写进副标题" % (index, f))
         sub = (page.get("subtitle") or "").strip()
         if not sub:
             out.append("第%d页：封面缺副标题，应写「发表于 会议/期刊 年份（级别）· 论文总结汇报」" % index)
@@ -1644,13 +1613,7 @@ def check_figure_fit(index, page):
         if kind in KIND_SLOTS:
             out.append("第%d页：没有图。论文总结每个内容页都要图文都有（原文图或自绘）" % index)
         return out
-    types = figure_types(page)
-    title = page.get("title") or ""
-    # 现状页要「分类框架 + 对比表」双图：框架可自绘，对比表优先原文 Table
-    if title.startswith("四."):
-        if slot_n >= 2 and len(figs) < 2:
-            out.append("第%d页：现状页有 %d 个图槽，建议分类框架图 + 对比表各占一槽，当前只给了 %d 组图"
-                       % (index, slot_n, len(figs)))
+    # 现状总览优先分类框架图；第二图槽仅在有补充证据时启用，不为填满版面补表。
     if kind in ("text-left", "figure-left", "status") and not (page.get("points") or page.get("heading")):
         out.append("第%d页：只有图没有文字要点，图文要都有" % index)
     for msg in page.get("_figure_missing") or []:
@@ -1658,7 +1621,7 @@ def check_figure_fit(index, page):
     return out
 
 
-def check_structure(pages):
+def check_structure(pages, video_adapted=False):
     """整份 PPT 的章节结构：八节齐全有序、方法与实验至少 2 页、参考文献页在总结后、页数范围。"""
     out = []
     if not pages or pages[0].get("kind") != "cover":
@@ -1674,7 +1637,7 @@ def check_structure(pages):
         out.append("参考文献页应紧邻结束页之前（倒数第二页），当前不在该位置")
     titles = [p.get("title") or "" for p in pages[1:-1] if p.get("kind") in KIND_SLOTS]
     if len(pages) < MIN_PAGES or len(pages) > MAX_PAGES:
-        out.append("总页数 %d，应在 %d–%d 页（视频长讲版用 --video 放宽预算）"
+        out.append("总页数 %d，应在 %d–%d 页（统一长讲预算）"
                    % (len(pages), MIN_PAGES, MAX_PAGES))
     # 章节前缀按序出现；允许一个标题只覆盖一节，同节连续多页
     seq = []
@@ -1693,16 +1656,20 @@ def check_structure(pages):
     for sec in SECTION_ORDER:
         n = seq.count(sec)
         if n == 0:
+            if sec == "一.论文概述" and video_adapted:
+                continue  # 视频版概述页并入封面开场白，规范如此
             out.append("缺少章节「%s」" % sec)
         elif n < SECTION_MIN_PAGES.get(sec, 1):
             out.append("章节「%s」只有 %d 页，至少 %d 页" % (sec, n, SECTION_MIN_PAGES[sec]))
+        elif (mx := SECTION_MAX_PAGES.get(sec)) and n > mx:
+            out.append("章节「%s」有 %d 页，最多 %d 页（小类合并/小模块并页）" % (sec, n, mx))
     return out
 
 
-def report(pages, narr, out_path):
+def report(pages, narr, out_path, video_adapted=False):
     print("输出文件：%s" % out_path)
     print("总页数：%d" % len(pages))
-    warn = check_structure(pages)
+    warn = check_structure(pages, video_adapted=video_adapted)
     for i, page in enumerate(pages, start=1):
         title = page.get("title") or page.get("kind")
         points = page.get("points") or []
@@ -1759,10 +1726,6 @@ def report(pages, narr, out_path):
                 + [strip_emph(s) for pt in points for s in normalize_point(pt)["subs"]])
             if "。" in body_all:
                 warn.append("第%d页：正文里出现句号——要点要写成标题式短语，句子放旁白里讲" % i)
-            raw_all = " ".join([point_text(pt) for pt in points]
-                               + [s for pt in points for s in normalize_point(pt)["subs"]])
-            if "{{" not in raw_all:
-                warn.append("第%d页：没有 {{红粗}} 标记——关键数字/方法名/结论词要标红加粗" % i)
         for canvas in page.get("_figure_shapes") or []:
             for name, text, need, have in _shapes.text_overflows(canvas):
                 warn.append("第%d页：图内文字被截断「%s」（需要 %.2fcm，框高 %.2fcm），放大文本框或缩短后再生成"
@@ -1819,7 +1782,7 @@ def main():
     ap.add_argument("--template", default=None, help="模板 pptx 路径（默认 assets/template.pptx）")
     ap.add_argument("--narration-out", default=None, help="可选：旁白稿 Markdown 输出路径")
     ap.add_argument("--video", action="store_true",
-                    help="视频长讲版预算（pdf2video 调用）：28–40 页、旁白 9000–13000 字")
+                    help="兼容参数（pdf2video 调用）：预算已统一为长讲版，此开关不改变预算")
     args = ap.parse_args()
     if args.video:
         set_video_budgets()

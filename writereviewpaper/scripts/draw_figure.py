@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""draw_figure.py — 用 PIL 绘制综述论文常用图（分类树/框架图/流程图/时间线/对比图），
+"""draw_figure.py — 用 PIL 绘制综述论文常用图（分类树/框架图/流程图/时间线/对比图/文献计量图），
 内置重叠审计，任一项 FAIL 即退出 1。零第三方依赖（仅需 Pillow）。
 
 用法: python3 draw_figure.py <spec.json> <out.png>
       写入 <out.png> 与 <out.png>.audit.txt（逐项审计 PASS/FAIL，末尾可追加视觉自检记录）。
 
-spec.json 五种类型（综述图型谱，详见 references/figures.md）：
+spec.json 六种类型（综述图型谱，详见 references/figures.md）：
 
 1) type = "taxonomy" —— 分类总览图（综述的招牌图1，左根右叶横排树）
 {
@@ -54,12 +54,22 @@ spec.json 五种类型（综述图型谱，详见 references/figures.md）：
   "center": "对比维度"                 // 可选：中缝标题
 }
 
+6) type = "biblio" —— 文献计量图（年发文量/档次分布柱状图；柱值须可溯源 index.md 统计段）
+{
+  "type": "biblio",
+  "ylabel": "年发文量/篇",              // 可选：绘图区左上角轴标题
+  "categories": ["2018", "2019", "2020"],
+  "series": [ {"name": "入库论文", "values": [8, 14, 31]} ],  // 多系列=分组柱+图例
+  "label_values": true,                // 可选：柱顶数值标签（默认开；密集时关掉）
+  "note": "数据源：02-资料库/index.md 统计段"   // 可选：图底注
+}
+
 审计项（任一 FAIL 退出 1，PNG 仍写出供查看）：
   text-in-box       每个框内文字实际渲染宽高都在框内（留白 ≥6px）
   node×node         任意两个框不相交且间距 ≥6px
   group-containment 条目完全在容器内；容器之间不相交
-  label×node/label×label/label×edge 边标签不压框、不压其他标签
-  text-in-canvas    全部元素在画布内且留边 ≥8px
+  label×node/label×label 边标签不压框、不压其他标签
+  text-in-canvas    全部元素（含游离标签）在画布内且留边（框 ≥8px、标签 ≥4px）
   font-size         节点文字 ≥20px、标签 ≥16px（逻辑像素）
   edge-through-node 边的每一段不穿过非源非目标的框
 
@@ -430,6 +440,123 @@ def layout_contrast(spec: dict, fonts: dict) -> Fig:
     return fig
 
 
+def _fval(v) -> float:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _fmt_val(v: float) -> str:
+    return str(int(v)) if float(v).is_integer() else str(round(v, 6))
+
+
+def _nice_ceil(v: float) -> float:
+    """向上取整到 1/1.5/2/2.5/3/4/5/6/8×10^k 的"好看"上限（尽量贴住最大值）。"""
+    if v <= 0:
+        return 1.0
+    e = 10 ** int(math.log10(v))
+    for m in (1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10):
+        if v <= m * e + 1e-9:
+            return m * e
+    return 10 * e
+
+
+def _nice_step(max_v: float) -> float:
+    """经典 1/2/5 步长，基准量级取自 max/5，尽量落在 4–6 格。"""
+    e = 10 ** int(math.log10(max_v / 5)) if max_v > 0 else 1
+    for m in (1, 2, 5, 10):
+        s = m * e
+        if max_v / s <= 6:
+            return s
+    return 10 * e
+
+
+def layout_biblio(spec: dict, fonts: dict) -> Fig:
+    fig = Fig()
+    fs_cat, fs_val, fs_tick, fs_note = 20, 18, 16, 16
+    cats = [str(c) for c in spec.get("categories", [])]
+    series = spec.get("series", [])
+    if not cats or not series:
+        raise ValueError("biblio 需要非空 categories 与 series")
+
+    vmax = max(_fval(v) for s in series for v in s.get("values", [])) or 1.0
+    nice_max = _nice_ceil(vmax)
+    left, right, top, bottom = 200, 56, 96, 140
+    plot_h = 520
+    axis_y = top + plot_h
+    fig.h = axis_y + bottom
+    ns = len(series)
+    n = len(cats)
+    slot_w = (CANVAS_W - left - right) / n
+    bar_w = min(140 if ns == 1 else 88, max(24, (slot_w - 20 - 10 * (ns - 1)) / ns))
+    inner_gap = 10
+
+    # y 轴刻度标签与网格线位置
+    step = _nice_step(nice_max)
+    tick_ys = []
+    y = 0.0
+    while y <= nice_max + step * 0.01:
+        py = axis_y - plot_h * y / nice_max
+        tick_ys.append(py)
+        fig.labels.append((left - 74, py - 9, 60, 20,
+                           _fmt_val(y), fs_tick))
+        y += step
+    # 轴标题（绘图区左上；记真实文字尺寸，审计可查重叠）
+    yl = spec.get("ylabel", "")
+    if yl:
+        tw, th = text_size(load_font(fs_tick), yl)
+        fig.labels.append((40, 44, tw // SCALE, th // SCALE, yl, fs_tick))
+    # 图例（多系列；色块位置记入 fig.biblio 由渲染层画）
+    legend = []
+    if ns > 1:
+        lx = left
+        for i, s in enumerate(series):
+            name = s.get("name", f"系列{i + 1}")
+            f = load_font(fs_tick)
+            tw, th = text_size(f, name)
+            legend.append((lx, 38, i))
+            fig.labels.append((lx + 34, 38, tw // SCALE, th // SCALE, name, fs_tick))
+            lx += 34 + tw // SCALE + 40
+    # 柱 + 柱顶数值标签 + 类目标签
+    label_values = spec.get("label_values", True)
+    f_val, f_cat = load_font(fs_val), load_font(fs_cat)
+    for ci, cat in enumerate(cats):
+        x0 = left + ci * slot_w + (slot_w - (ns * bar_w + (ns - 1) * inner_gap)) / 2
+        for si, s in enumerate(series):
+            v = _fval(s.get("values", [])[ci]) if ci < len(s.get("values", [])) else 0.0
+            v = max(0.0, v)                   # 计数不为负，防脏数据把柱画到轴下
+            h = min(plot_h, plot_h * v / nice_max)
+            bx = x0 + si * (bar_w + inner_gap)
+            fig.add_box(Box(bx, axis_y - h, bar_w, max(h, 2), [], fs_cat, kind="bar",
+                            meta={"id": f"c{ci}s{si}", "value": v, "color": si}))
+            if label_values:
+                txt = _fmt_val(v)
+                tw, th = text_size(f_val, txt)
+                fig.labels.append((bx + bar_w / 2 - tw / SCALE / 2,
+                                   axis_y - h - th / SCALE - 8,
+                                   tw // SCALE, th // SCALE, txt, fs_val))
+        lines = wrap_text(f_cat, cat, int(slot_w) - 8)[:2]
+        for li, ln in enumerate(lines):
+            tw, th = text_size(f_cat, ln)
+            fig.labels.append((left + ci * slot_w + slot_w / 2 - tw / SCALE / 2,
+                               axis_y + 14 + li * (fs_cat + 6),
+                               tw // SCALE, th // SCALE, ln, fs_cat))
+    # 图底注
+    note = spec.get("note", "")
+    if note:
+        f = load_font(fs_note)
+        lines = wrap_text(f, note, CANVAS_W - left - 40)[:2]
+        for li, ln in enumerate(lines):
+            tw, th = text_size(f, ln)
+            fig.labels.append((left, fig.h - 46 + li * (fs_note + 8),
+                               tw // SCALE, th // SCALE, ln, fs_note))
+    fig.biblio = {"axis_y": axis_y, "left": left, "right": CANVAS_W - right,
+                  "tick_ys": tick_ys, "legend": legend}
+    fig.w = CANVAS_W
+    return fig
+
+
 # ----------------------------------------------------------------- 渲染 --
 
 def edge_points(fig: Fig, e: Edge) -> list[tuple[int, int]]:
@@ -492,6 +619,19 @@ def render(fig: Fig, out_png: str, spec: dict) -> None:
             d.rectangle([S(x0), S(y1 - 34), S(x1), S(y1)], fill=PALETTE["band_fill"])
             d.text((S(x0 + 14), S(y1 - 29)), lines[0], font=fo, fill=PALETTE["accent"])
 
+    # 文献计量图（biblio）：网格线/横轴/图例色块（画在柱子下层）
+    biblio = getattr(fig, "biblio", None)
+    if biblio:
+        for ty in biblio["tick_ys"]:
+            if ty < biblio["axis_y"] - 1:
+                d.line([S(biblio["left"]), S(ty), S(biblio["right"]), S(ty)],
+                       fill=PALETTE["grid"], width=S(1))
+        d.line([S(biblio["left"]), S(biblio["axis_y"]),
+                S(biblio["right"]), S(biblio["axis_y"])], fill=PALETTE["ink"], width=S(3))
+        for (sx, sy, si) in biblio["legend"]:
+            c = PALETTE["branch"][si % len(PALETTE["branch"])]
+            d.rectangle([S(sx), S(sy), S(sx + 24), S(sy + 24)], fill=c)
+
     # 节点框
     for b in fig.boxes:
         x0, y0, x1, y1 = b.rect
@@ -501,6 +641,9 @@ def render(fig: Fig, out_png: str, spec: dict) -> None:
         elif kind == "branch":
             c = PALETTE["branch"][b.meta.get("color", 0) % len(PALETTE["branch"])]
             fill, outline, wd = (248, 250, 252), c, 3
+        elif kind == "bar":
+            c = PALETTE["branch"][b.meta.get("color", 0) % len(PALETTE["branch"])]
+            fill, outline, wd = c, c, 0
         elif kind in ("banditem", "event"):
             fill, outline, wd = PALETTE["band_fill"], PALETTE["frame"], 2
         else:
@@ -651,6 +794,9 @@ def audit(fig: Fig, spec: dict, out_png: str) -> list[tuple[str, str, str]]:
     for b in fig.boxes + fig.containers:
         if b.x < 8 or b.y < 8 or b.x + b.w > fig.w - 8 or b.y + b.h > fig.h - 8:
             rec("text-in-canvas", False, f"「{(b.text_lines[0] if b.text_lines else b.meta.get('title',''))[:12]}」贴画布边")
+    for (lx, ly, lw, lh, ltext, _) in fig.labels:
+        if lx < 4 or ly < 4 or lx + lw > fig.w - 4 or ly + lh > fig.h - 4:
+            rec("text-in-canvas", False, f"标签「{ltext[:12]}」贴画布边")
     # font-size
     for b in fig.boxes:
         if b.kind not in ("root", "branch", "group") and b.font_size < 20:
@@ -670,9 +816,9 @@ def audit(fig: Fig, spec: dict, out_png: str) -> list[tuple[str, str, str]]:
                     rec("edge-through-node", False,
                         f"边「{e.label or e.src}→{e.dst}」穿过「{(cand.text_lines[0] if cand.text_lines else cand.meta.get('title',''))[:12]}」")
                     break
-    # forbidden variants
+    # forbidden variants（框文字与游离标签都要扫——biblio 的文字全在标签里）
     for w in spec.get("forbidden_variants", []):
-        for t in fig.all_text:
+        for t in fig.all_text + [l[4] for l in fig.labels]:
             if w in t:
                 rec("term-consistency", False, f"禁用变体词「{w}」出现在图中")
     return fails
@@ -712,6 +858,8 @@ def main() -> int:
         fig = layout_timeline(spec, fonts)
     elif t == "contrast":
         fig = layout_contrast(spec, fonts)
+    elif t == "biblio":
+        fig = layout_biblio(spec, fonts)
     else:
         print(f"未知 type: {t}", file=sys.stderr)
         return 3

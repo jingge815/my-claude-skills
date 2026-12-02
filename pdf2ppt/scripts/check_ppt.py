@@ -2,7 +2,7 @@
 
 用法: .venv/bin/python scripts/check_ppt.py 论文总结PPT.pptx --content content.json
 
-错误(E)必须修复（改 content.json 后重新生成）；警告(W)逐条确认后可放行。
+错误(E)必须修复（改 content.json 后重新生成）；警告(W)按 quality-gates.md 分中/低级处理。
 覆盖：页数与八节结构（含六.示例说明）、封面/结束页字段、模板占位残留、每个内容页
 图文都有、概述页论文网址、有图页旁白必须讲图、正文要点条数与最小字号、图文不重叠、
 旁白已写入备注页且与旁白稿一致。
@@ -22,9 +22,11 @@ from pptx.util import Emu
 CM = 360000
 SECTION_ORDER = ["一.论文概述", "二.研究背景", "三.研究问题", "四.传统研究现状",
                  "五.本文研究方法", "六.示例说明", "七.实验结果", "八.总结"]
-# 各节最少页数：方法要原理+步骤，示例说明至少 1 页，实验要主结果+分析
-SECTION_MIN_PAGES = {"五.本文研究方法": 3, "六.示例说明": 2, "七.实验结果": 3}
-MAX_EXAMPLE_PAGES = 2   # 示例说明最多 2 页，多了挤占正片时长
+# 各节页数区间：现状 = 1 总览页 + 每类一页（≥2 类）；方法 = 总体框架原理页 + 每部分一页（3–8）；
+# 示例说明是助讲（≤4）；实验要主结果+分析
+SECTION_MIN_PAGES = {"四.传统研究现状": 3, "五.本文研究方法": 3, "六.示例说明": 2,
+                     "七.实验结果": 3}
+SECTION_MAX_PAGES = {"四.传统研究现状": 6, "五.本文研究方法": 8, "六.示例说明": 4}
 KIND_WITH_SUMMARY = ("text-left", "figure-left")
 # 模板槽位形状名：这些之外的形状都算「图」的组成部分
 SLOT_NAMES = {"文本框 1", "文本框 31", "文本框 33", "矩形 2", "矩形 8",
@@ -34,17 +36,9 @@ PLACEHOLDER_RESIDUE = ("（楷体", "（微软雅黑", "（等线", "xxx", "Xxx"
 # 致谢规则：最后一页固定「感谢聆听」居中；不许出现批评指正类套话
 THANKS_REQUIRED = "感谢聆听"
 THANKS_FORBIDDEN = ("批评指正", "欢迎指正", "谢谢大家", "敬请指正")
-RED_HEX = "C00000"
-MIN_PAGES, MAX_PAGES = 18, 26
-NARR_MIN, NARR_MAX = 5000, 7000
-
-
-def apply_video_budgets():
-    """视频长讲版预算（pdf2video 调用时 --video）：45–60 分钟。"""
-    global MIN_PAGES, MAX_PAGES, NARR_MIN, NARR_MAX, MAX_EXAMPLE_PAGES
-    MIN_PAGES, MAX_PAGES = 28, 40
-    NARR_MIN, NARR_MAX = 9000, 13000
-    MAX_EXAMPLE_PAGES = 4
+# 统一长讲预算（讲清优先）：目标 10000–12500 字，硬上限 13000 字
+MIN_PAGES, MAX_PAGES = 28, 40
+NARR_MIN, NARR_MAX = 10000, 13000
 # 嵌入原图的有效 DPI 下限（figure-spec：≥110 直接用；95–110 偏软须注明；<95 不许硬嵌）
 DPI_HARD = 95.0
 DPI_SOFT = 110.0
@@ -114,7 +108,10 @@ def check(pptx_path: Path, content: dict):
         return ""
 
     if not pptx_path.name.endswith("-slide.pptx"):
-        warn(f"输出文件名应为「论文题目-slide.pptx」，当前：{pptx_path.name}")
+        if pptx_path.name.endswith("slide_video.pptx") and bool(content.get("no_identity")):
+            pass  # 视频版 deck（pdf2video 单独构建）的合法命名
+        else:
+            warn(f"输出文件名应为「论文题目-slide.pptx」，当前：{pptx_path.name}")
 
     prs = Presentation(str(pptx_path))
     slides = list(prs.slides)
@@ -133,6 +130,13 @@ def check(pptx_path: Path, content: dict):
             err(f"封面有模板占位残留（{residue}），标题/副标题/汇报人未正确填充")
     if not s1_text.strip():
         err("封面没有任何文字")
+    # 封面不做汇报人/单位自我介绍：三槽块已无条件移除，配了字段属规范违规
+    for f in ("presenter", "org", "date"):
+        if (pages[0].get(f) or "").strip():
+            err(f"封面配置了 `{f}`——规范是无汇报人/单位自我介绍，发表信息写进副标题")
+    # 封面页不嵌图（cover.png 嵌概述页）：配置的 figure 会被静默丢弃，必须在源头拦
+    if pages[0].get("figure"):
+        err("封面页配置了 figure——封面不嵌图（cover.png 嵌在概述页），旁白也不要指封面图")
 
     # ---------- 结束页 ----------
     if pages and pages[-1].get("kind") != "closing":
@@ -162,7 +166,7 @@ def check(pptx_path: Path, content: dict):
             continue
 
         if kind == "refs":
-            # 参考文献页：条目与全片引用编号一一对应；不走图文/红粗/总结那套内容页规则
+            # 参考文献页：条目与全片引用编号一一对应；不走图文/总结那套内容页规则
             n_refs_pages += 1
             entries = [str(e).strip() for e in (page.get("refs") or []) if str(e).strip()]
             covered |= {int(m.group(1)) for e in entries for m in CITE_RE.finditer(e)}
@@ -186,7 +190,7 @@ def check(pptx_path: Path, content: dict):
                 seq.append(sec)
                 break
         else:
-            err(f"第{i}页标题「{title[:24]}」没有以七节之一开头")
+            err(f"第{i}页标题「{title[:24]}」没有以八节之一开头")
 
         all_text = " ".join(tf.text for _, tf in texts_of(slide))
         for residue in PLACEHOLDER_RESIDUE:
@@ -227,10 +231,9 @@ def check(pptx_path: Path, content: dict):
             err(f"第{i}页找不到正文槽（文本框 31）")
         else:
             paras = [p.text for p in body_sh.text_frame.paragraphs if p.text.strip()]
-            if len(paras) < 3:
-                err(f"第{i}页正文只有 {len(paras)} 条要点，至少 3 条")
+            if not paras:
+                err(f"第{i}页正文没有要点；要点数量由本页核心信息决定，但至少要有实质内容")
             # 标题式要点：一级主句 ≤24 字宽、二级 ≤22、层级 ≤2、不许句号
-            n_red = 0
             for p in body_sh.text_frame.paragraphs:
                 t = p.text.strip()
                 if not t:
@@ -244,12 +247,6 @@ def check(pptx_path: Path, content: dict):
                     warn(f"第{i}页要点「{t[:18]}」{disp_w(t):.0f} 字宽，接近上限，建议再短")
                 if "。" in t:
                     err(f"第{i}页要点「{t[:14]}…」含句号：页面上写短语，完整句子放旁白讲")
-                for r in p.runs:
-                    c = r.font.color
-                    if c is not None and c.type is not None and str(c.rgb) == RED_HEX:
-                        n_red += 1
-            if n_red == 0:
-                err(f"第{i}页没有红粗强调——关键数字/方法名/结论词至少标一处（content.json 用 {{{{…}}}}）")
             # 最小字号
             min_pt = None
             for p in body_sh.text_frame.paragraphs:
@@ -269,7 +266,7 @@ def check(pptx_path: Path, content: dict):
                     if not t:
                         continue
                     pt = 18 if p.level == 0 else 16
-                    indent = 1.0 if p.level == 0 else 2.13  # ▶/● 项目符号缩进（template-spec）
+                    indent = 1.0 if p.level == 0 else 2.13  # ◆/● 项目符号缩进（template-spec）
                     cjk_w = pt / 72 * 2.54
                     cap = max(4, int((w_cm - indent - 0.3) / cjk_w * 1.05))
                     disp = sum(1.0 if ord(c) > 0x2E7F else 0.55 for c in t)
@@ -329,28 +326,46 @@ def check(pptx_path: Path, content: dict):
         warn(f"参考文献页列了未被正文引用的编号 [{','.join(str(n) for n in extra)}]，建议只列引用过的")
 
     # ---------- 八节结构 ----------
+    # 视频适配版（no_identity，pdf2video adapt_content 产物）：概述页已按规范
+    # 删除、要点并入封面开场白，不按缺章节报错
+    video_adapted = bool(content.get("no_identity"))
     order_idx = [SECTION_ORDER.index(s) for s in seq]
     if order_idx != sorted(order_idx):
         err(f"章节顺序错乱：{' → '.join(seq)}")
     for sec in SECTION_ORDER:
         n = seq.count(sec)
         if n == 0:
+            if sec == "一.论文概述" and video_adapted:
+                continue
             err(f"缺少章节「{sec}」")
         elif n < SECTION_MIN_PAGES.get(sec, 1):
             err(f"「{sec}」只有 {n} 页，至少 {SECTION_MIN_PAGES[sec]} 页")
-        elif sec == "六.示例说明" and n > MAX_EXAMPLE_PAGES:
-            err(f"「{sec}」有 {n} 页，最多 {MAX_EXAMPLE_PAGES} 页（示例是助讲，不是正片）")
+        elif (mx := SECTION_MAX_PAGES.get(sec)) and n > mx:
+            hint = {"四.传统研究现状": "1 总览页 + 每类一页，小类合并讲",
+                    "五.本文研究方法": "总体框架原理页 + 每部分一页，小模块并页",
+                    "六.示例说明": "示例是助讲，不是正片"}.get(sec, "")
+            err(f"「{sec}」有 {n} 页，最多 {mx} 页（{hint}）")
 
     # ---------- 致谢：最后一页固定「感谢聆听」，禁止批评指正类套话 ----------
     if slides:
         last_text = " ".join(tf.text for _, tf in texts_of(slides[-1]))
-        if THANKS_REQUIRED not in last_text:
-            err(f"最后一页缺少「{THANKS_REQUIRED}」（居中，只此一句，不写批评指正类套话）")
+        thanks_ok = (THANKS_REQUIRED in last_text
+                     or (bool(content.get("no_identity")) and "感谢观看" in last_text))
+        if not thanks_ok:
+            err(f"最后一页缺少「{THANKS_REQUIRED}」（居中，只此一句，不写批评指正类套话）"
+                f"——视频适配版（no_identity）也可用「感谢观看」")
+        last_pics = [sh for sh in slides[-1].shapes if sh.shape_type == 13]
+        if last_pics:
+            err(f"结尾页嵌了 {len(last_pics)} 张图片——结尾页只有文字"
+                f"（模板自带的机构 logo 必须移除，全片不出现单位标识）")
     for i, slide in enumerate(slides, 1):
         all_text = " ".join(tf.text for _, tf in texts_of(slide))
         hit = [w for w in THANKS_FORBIDDEN if w in all_text]
         if hit:
             err(f"第{i}页出现套话「{'、'.join(hit)}」——致谢只写「感谢聆听」")
+        for word in ("汇报人", "单位：", "Presenter"):
+            if word in all_text:
+                err(f"第{i}页出现身份字样「{word}」——全片无汇报人/单位自我介绍")
 
     # ---------- 旁白总量（以 content.json 为准） ----------
     total = sum(len(narr(i)) for i in range(1, len(pages) + 1))
@@ -366,10 +381,8 @@ def main():
     ap.add_argument("pptx")
     ap.add_argument("--content", required=True, help="content.json 路径")
     ap.add_argument("--video", action="store_true",
-                    help="视频长讲版预算：28–40 页、9000–13000 字（45–60 分钟）")
+                    help="兼容参数（pdf2video 调用）：预算已统一为长讲版，此开关不改变预算")
     args = ap.parse_args()
-    if args.video:
-        apply_video_budgets()
     pptx = Path(args.pptx)
     if not pptx.exists():
         print(f"[check] 错误: 找不到 {pptx}", file=sys.stderr)

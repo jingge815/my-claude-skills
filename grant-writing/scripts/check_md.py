@@ -3,18 +3,22 @@
 
 用法：
     check_md.py <申请书.md> [--figs-dir <dir>] [--json <report.json>] [--quiet]
-                [--max-body <n>] [--allow C03,C04,C18]
+                [--max-body <n>] [--allow C03,C04,C18] [--chain <csv>]
     --figs-dir   图片相对路径的备选根目录（默认：md 所在目录；先按 md 目录解析，再按 figs-dir）
     --json       把全部发现（check/level/line/message/evidence）与汇总计数写到该文件
     --quiet      不打印「通过」的检查项与 I 级提示行
     --max-body   论证正文汉字上限（C09），超出记 W
-    --allow      列出的检查项内的错误照常打印，但不计入退出码（阶段 5b 门禁用：C03,C04,C18）
+    --allow      列出的检查项内的错误照常打印，但不计入退出码（阶段 5b 门禁用：C03,C04,C18；C22 豁免时用）
+    --chain      对应链 CSV 路径（默认：md 同目录的 03-对应链.csv）
+    --structure  legacy（默认，兜底旧结构）| nsfc2026（三大块：风险/周期/研究目标节缺席时 C14/C15/C16 降为 I 级提示，
+                 C16 改查「研究内容」块内的总目标句；NSFC 无模板默认走 nsfc2026，见 references/stage-4-format.md）
+    --abstract-limit  摘要汉字上限（C19，默认 400 = NSFC 2026；模板另有规定时按格式说明传参）
 
 输出：每条发现一行 ``[check] E<nn> L<line>: <message>``（E 错误 / W 警告 / I 提示），
 按检查项分组；末行 ``[check] 结果: 错误 N / 警告 M / 检查项 K``；退出码 1 当且仅当存在错误。
 
-检查项与规范对应（「验证点 N」= references/stage-6-verify.md 九条验证点；「通则 N」= references/writing-rules.md 全文通则；「原则 N」= SKILL.md 不可违背的原则）：
-    C01 禁词                验证点 2 重要性靠论述（禁自评断言）；通则 3 无出处起句
+检查项与规范对应（「验证点 N」= references/stage-6-verify.md 十条验证点；「通则 N」= references/writing-rules.md 全文通则；「原则 N」= SKILL.md 不可违背的原则）：
+    C01 禁词                验证点 2 重要性靠论述（禁自评断言）；通则 4 无出处起句
     C02 政策直引计数         验证点 2（政策原文引文全篇不超过两处）；原则 6
     C03 ASCII 框图           原则 12 图是画出来的；验证点 7
     C04 图片存在与编号       验证点 8（每张图有编号与名称，全文连续编号）
@@ -22,26 +26,30 @@
     C06 先文后图             验证点 8（正文先引称「如图N所示」再出现图表；引称不得指向不存在的编号）
     C07 段首缩进             验证点 9；通则 2
     C08 标题层级体例         通则 1（一、 → （一） → 1． → 1.1）
-    C09 字数双口径           通则 6（汉字按字符计，不含标题与图注；论证正文 / 全文双口径）
-    C10 引用首现顺序         通则 7；阶段 7「每轮重跑机械校验」的引用首现顺序与参考文献一致性
+    C09 字数双口径           通则 12（汉字按字符计，不含标题与图注；论证正文 / 全文双口径）
+    C10 引用首现顺序         通则 13；阶段 7「每轮重跑机械校验」的引用首现顺序与参考文献一致性
     C11 口径一致             原则 7 口径唯一（论文篇数 / 原型套数 / 报告份数）
     C12 分类命名一致         验证点 3 现状分类有逻辑（分类维度与量词一致）
     C13 研究内容时态         原则 1 研究性重构；阶段 5 写作规范的时态要求（研究内容写拟开展）
     C14 风险措辞             原则 10 风险写成可控可克服的
     C15 周期段结构           writing-sections 研究周期（总起思路 + 分阶段）
-    C16 研究目标结构         通则 4 先总后分；writing-sections 研究目标
+    C16 研究目标结构         通则 6 先总后分；writing-sections 研究目标（nsfc2026 模式查研究内容块内总目标句）
     C17 术语一致             阶段 7 术语审查（同一概念全文用词唯一）
     C18 图片分辨率           验证点 7；figures.md（版心 16cm，宽 ≥1400px）
-    C19 段落长度             通则 6 / writing-rules（单段 ≤400 字，450 为硬上限）
+    C19 段落长度             通则 3（单段 ≤400 字，450 为硬上限；摘要 ≤400 字，NSFC 2026 默认）
     C20 摘要位置             默认章节顺序（摘要单列，放在正文之前）；通则 1
+    C21 AI 味措辞            原则 15 去 AI 味；通则 16（堆砌词 W 级、破折号上限、冒号+括号小标题句法）
+    C22 对应链               原则 2 一一对应；阶段 3 落盘 03-对应链.csv（前五列）、5b 回填后四列；CSV 缺失为 E
+                            （豁免时 --allow C22 并在质量自检说明）；九列非空、承诺类别合法、术语在正文可找到
 
-本脚本只做可脚本化的「机械校验」；九条验证点的内容级审查与文字校对由审查员 / 校对员子 agent 按
+本脚本只做可脚本化的「机械校验」；十条验证点的内容级审查与文字校对由审查员 / 校对员子 agent 按
 references/stage-6-verify.md 执行，主 agent 只看本脚本的退出码与子 agent 的落盘记录。
 行号均为 md 文件的 1-based 行号。纯标准库；C18 在有 Pillow 时才检查像素宽度。
 """
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import re
 import sys
@@ -54,6 +62,7 @@ CHECKS: list[tuple[str, str]] = [
     ("C09", "字数双口径"), ("C10", "引用首现顺序"), ("C11", "口径一致"), ("C12", "分类命名一致"),
     ("C13", "研究内容时态"), ("C14", "风险措辞"), ("C15", "周期段结构"), ("C16", "研究目标结构"),
     ("C17", "术语一致"), ("C18", "图片分辨率"), ("C19", "段落长度"), ("C20", "摘要位置"),
+    ("C21", "AI 味措辞"), ("C22", "对应链"),
 ]
 CHECK_TITLE = dict(CHECKS)
 
@@ -119,6 +128,9 @@ class Ctx:
     pil: bool = False
     max_body: int | None = None
     word_count: dict[str, int] | None = None
+    chain_path: Path | None = None        # 03-对应链.csv（C22；None 时用 md 同目录默认名）
+    structure: str = "legacy"             # legacy 兜底旧结构 | nsfc2026 三大块（C14/C15/C16 缺节降级）
+    abstract_limit: int = 400             # 摘要汉字上限（NSFC 2026 默认）
 
     def section(self, keyword: str) -> tuple[int, int] | None:
         """`## ` 标题含 keyword 的节：返回 (首个正文行索引, 结束索引(不含))，0-based。"""
@@ -699,6 +711,8 @@ def check_c14(ctx: Ctx) -> list[Finding]:
     out: list[Finding] = []
     rng = ctx.section("风险")
     if rng is None:
+        if ctx.structure == "nsfc2026":
+            return [Finding("C14", "I", None, "未检出『## 风险』节：NSFC 2026 三大块默认风险进系统表单（模板/指南含此栏目时必须写齐并改按内容检查）")]
         return [Finding("C14", "W", None, "未检出『## 风险』节（模板含此栏目时适用）")]
     paras = ctx.paras_in(*rng)
     text = "\n".join(ctx.lines[i] for i in paras)
@@ -747,6 +761,8 @@ def check_c15(ctx: Ctx) -> list[Finding]:
     out: list[Finding] = []
     rng = ctx.section("周期")
     if rng is None:
+        if ctx.structure == "nsfc2026":
+            return [Finding("C15", "I", None, "未检出『## 研究周期』节：NSFC 2026 三大块默认进度进系统表单（正文含此栏目时写法照旧检查）")]
         return [Finding("C15", "W", None, "未检出『## 研究周期』节")]
     paras = ctx.paras_in(*rng)
     if not paras:
@@ -778,7 +794,22 @@ def check_c16(ctx: Ctx) -> list[Finding]:
     out: list[Finding] = []
     rng = ctx.section("研究目标")
     if rng is None:
-        return [Finding("C16", "W", None, "未检出『## 研究目标』节")]
+        if ctx.structure != "nsfc2026":
+            return [Finding("C16", "W", None, "未检出『## 研究目标』节")]
+        # NSFC 2026 三大块：研究目标并入「研究内容」块，改查该块内的总目标句
+        rng2 = ctx.section("研究内容")
+        if rng2 is None:
+            return [Finding("C16", "I", None, "未检出『## 研究目标』与『## 研究内容』节（nsfc2026 模式：目标句应在研究内容块内）")]
+        paras2 = ctx.paras_in(*rng2)
+        goal_idx = next((i for i in paras2 if SPLIT_RE.search(ctx.lines[i])), None)
+        if goal_idx is None:
+            return [Finding("C16", "W", paras2[0] + 1 if paras2 else None,
+                            "研究内容块内未检出含『分为/划分为』的总目标句（三大块下总目标仍在研究内容块开头交代并拆分）",
+                            clip(ctx.lines[paras2[0]]) if paras2 else "")]
+        if not REL_RE.search(ctx.lines[goal_idx]):
+            out.append(Finding("C16", "W", goal_idx + 1, "总目标未说明各方面之间的关系（衔接/支撑/基础/闭环/递进/依赖/贯穿/协同）", clip(ctx.lines[goal_idx])))
+        out.append(Finding("C16", "I", None, "nsfc2026 模式：已在研究内容块检出总目标句（分目标逐条平行由人工核对）"))
+        return out
     paras = ctx.paras_in(*rng)
     if not paras:
         return [Finding("C16", "W", None, "研究目标节无正文段落")]
@@ -787,7 +818,7 @@ def check_c16(ctx: Ctx) -> list[Finding]:
     goal = ctx.lines[goal_idx]
     sm = SPLIT_RE.search(goal)
     if not sm:
-        out.append(Finding("C16", "W", goal_idx + 1, "总目标未按分类写出『可分为 A、B、C、D』（通则 4 先总后分）", clip(goal)))
+        out.append(Finding("C16", "W", goal_idx + 1, "总目标未按分类写出『可分为 N 个方面』（通则 6 先总后分）", clip(goal)))
     if not REL_RE.search(goal):
         out.append(Finding("C16", "W", goal_idx + 1, "总目标未说明各分目标之间的关系（衔接/支撑/基础/闭环/递进/依赖/贯穿/协同）", clip(goal)))
     h_sub = ctx.subheading_after(*rng, "分目标")
@@ -859,7 +890,7 @@ def check_c18(ctx: Ctx) -> list[Finding]:
 
 # ---------------------------------------------------------------- C19 段落长度
 PARA_LIMIT = 450
-ABSTRACT_LIMIT = 800
+ABSTRACT_LIMIT = 400          # NSFC 2026 默认；--abstract-limit / ctx.abstract_limit 可覆盖（模板另有规定时）
 
 
 def check_c19(ctx: Ctx) -> list[Finding]:
@@ -868,8 +899,8 @@ def check_c19(ctx: Ctx) -> list[Finding]:
     for i in ctx.para_indices:
         n = cjk_count(ctx.lines[i])
         if abs_rng and abs_rng[0] <= i < abs_rng[1]:
-            if n > ABSTRACT_LIMIT:
-                out.append(Finding("C19", "W", i + 1, f"摘要 {n} 字，超过 {ABSTRACT_LIMIT} 字上限", clip(ctx.lines[i])))
+            if n > ctx.abstract_limit:
+                out.append(Finding("C19", "W", i + 1, f"摘要 {n} 字，超过 {ctx.abstract_limit} 字上限", clip(ctx.lines[i])))
             continue
         if n > PARA_LIMIT:
             out.append(Finding("C19", "W", i + 1, f"段落 {n} 字，超过 {PARA_LIMIT} 字上限（写作规范单段 ≤400 字），拆分或压缩", clip(ctx.lines[i])))
@@ -897,14 +928,109 @@ def check_c20(ctx: Ctx) -> list[Finding]:
     return out
 
 
+# ---------------------------------------------------------------- C21 AI 味措辞
+AI_FLAVOR_WORDS = ["多维度", "全方位", "全链条", "赋能", "新范式", "全新范式",
+                   "颠覆性", "跨越式", "一站式", "深度融合", "引领性", "开创性"]
+AI_FLAVOR_RE = re.compile("|".join(map(re.escape, AI_FLAVOR_WORDS)))
+# 「标题：冒号＋括号/引号」式小标题句法（AI 味排比特征），只统计标题与段首冒号句
+COLON_TITLE_RE = re.compile(r"^(?:#{1,6}\s*)?[^：:，。；]{2,16}[：:]\s*[（(「『“]")
+
+
+def check_c21(ctx: Ctx) -> list[Finding]:
+    hits: list[Finding] = []
+    dashes = 0
+    colon_style = 0
+    for i in ctx.body_indices:
+        line = ctx.lines[i]
+        spans = quoted_spans(line)
+        for m in AI_FLAVOR_RE.finditer(line):
+            if any(s <= m.start() < e for s, e in spans):
+                continue  # 引号内（如政策原文/术语引用）放行
+            hits.append(Finding("C21", "W", i + 1,
+                                f"AI 味堆砌词『{clip(m.group(0))}』：确认非必要后删除，或换成具体机制/对象/数字表述（原则 15）",
+                                snippets(line, m.start())))
+        dashes += line.count("——")
+        if COLON_TITLE_RE.match(line.strip()):
+            colon_style += 1
+    out = collapse("C21", hits)
+    if dashes > 3:
+        out.append(Finding("C21", "W", None, f"破折号（——）全篇 {dashes} 处超过 3 处上限；技术陈述用具体机制收束，不靠破折号补语气"))
+    if colon_style >= 2:
+        out.append(Finding("C21", "W", None, f"『名词短语：冒号＋括号/引号』式小标题句法出现 {colon_style} 处：排比小标题句法是 AI 味特征，改写为连贯段落"))
+    if not out:
+        out = [Finding("C21", "I", None, "AI 味措辞：未命中")]
+    return out
+
+
+# ---------------------------------------------------------------- C22 对应链
+CHAIN_HEADER = ["不足ID", "传统方法原理", "不足表述", "科学问题成分", "本文方法机制",
+                "研究内容条目", "技术路线支撑", "成果条目", "承诺类别"]
+COMMIT_CATS = {"必交付主线", "审慎探索", "边界确认"}
+TERM_RUN_RE = re.compile(r"[一-鿿A-Za-z0-9]+")
+
+
+def longest_term(cell: str) -> str:
+    """取单元格内最长的连续术语串（剥掉『1.1 』这类编号前缀后的机制名）。"""
+    runs = TERM_RUN_RE.findall(cell)
+    return max(runs, key=len) if runs else ""
+
+
+def check_c22(ctx: Ctx) -> list[Finding]:
+    csv_path = ctx.chain_path or (ctx.md_dir / "03-对应链.csv")
+    if not csv_path.is_file():
+        return [Finding("C22", "E", None,
+                        f"未找到对应链 {csv_path}：阶段 3 应落盘 03-对应链.csv、5b 回填后四列（--chain 可指定路径）；确属豁免（如纯横向模板）用 --allow C22 放行并在质量自检说明")]
+    try:
+        with csv_path.open(encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.reader(f))
+    except OSError as exc:
+        return [Finding("C22", "E", None, f"对应链读取失败：{exc}")]
+    data = [r for r in rows if any(c.strip() for c in r)]
+    if len(data) <= 1:
+        return [Finding("C22", "E", None, "03-对应链.csv 只有表头（或为空）：应有不足条数那么多的行")]
+    header = [c.strip() for c in data[0]]
+    if header != CHAIN_HEADER:
+        return [Finding("C22", "E", None,
+                        f"对应链表头应为『{','.join(CHAIN_HEADER)}』，实际为『{','.join(header)}』")]
+    compact = re.sub(r"\s+", "", "".join(ctx.lines[i] for i in ctx.body_indices))
+    out: list[Finding] = []
+    seen: set[str] = set()
+    for k, raw in enumerate(data[1:], start=2):  # CSV 行号（含表头计）
+        row = [c.strip() for c in raw]
+        row += [""] * (len(CHAIN_HEADER) - len(row))
+        rid = row[0]
+        if not rid:
+            out.append(Finding("C22", "E", None, f"对应链第 {k} 行不足ID为空"))
+            continue
+        if rid in seen:
+            out.append(Finding("C22", "E", None, f"对应链不足ID『{rid}』重复（一行一条不足）"))
+        seen.add(rid)
+        for col, name in zip(row[1:], CHAIN_HEADER[1:]):
+            if not col:
+                out.append(Finding("C22", "E", None, f"对应链『{rid}』的「{name}」为空（前五列阶段 3 填，后四列 5b 回填）"))
+        if row[8] and row[8] not in COMMIT_CATS:
+            out.append(Finding("C22", "E", None, f"对应链『{rid}』承诺类别『{row[8]}』不合法，应为 必交付主线/审慎探索/边界确认"))
+        for idx, name in ((5, "研究内容条目"), (6, "技术路线支撑"), (7, "成果条目")):
+            term = longest_term(row[idx])
+            if term and term not in compact:
+                out.append(Finding("C22", "E", None, f"对应链『{rid}』的「{name}」术语『{term}』未在正文出现，须与正文逐字一致"))
+    if not out:
+        out = [Finding("C22", "I", None, f"对应链 {len(data) - 1} 行（不含表头），九列校验全部通过")]
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="check_md.py", description="申请书 markdown 机械校验 C01–C20")
+    ap = argparse.ArgumentParser(prog="check_md.py", description="申请书 markdown 机械校验 C01–C22")
     ap.add_argument("md", help="申请书 markdown 文件")
     ap.add_argument("--figs-dir", default=None, help="图片相对路径的备选根目录（默认 md 所在目录）")
     ap.add_argument("--json", dest="json_out", default=None, help="把全部发现写到该 JSON 文件")
     ap.add_argument("--quiet", action="store_true", help="不打印通过的检查项与 I 级提示")
     ap.add_argument("--max-body", type=int, default=None, help="论证正文汉字上限，超出记 W")
     ap.add_argument("--allow", default="", help="逗号分隔的检查项，其错误不计入退出码（如 C03,C04,C18）")
+    ap.add_argument("--chain", default=None, help="对应链 CSV 路径（默认 md 同目录的 03-对应链.csv）")
+    ap.add_argument("--structure", choices=["legacy", "nsfc2026"], default="legacy",
+                    help="legacy=兜底旧结构（默认）；nsfc2026=三大块（风险/周期/研究目标节缺席时 C14/C15/C16 降为提示，C16 改查研究内容块）")
+    ap.add_argument("--abstract-limit", type=int, default=400, help="摘要汉字上限（默认 400 = NSFC 2026）")
     args = ap.parse_args(argv)
 
     md_path = Path(args.md)
@@ -921,6 +1047,9 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:
         pil = False
     ctx = build_ctx(lines, md_dir, figs_dir, pil, args.max_body)
+    ctx.chain_path = Path(args.chain).resolve() if args.chain else None
+    ctx.structure = args.structure
+    ctx.abstract_limit = args.abstract_limit
 
     findings: list[Finding] = []
     for code, _ in CHECKS:

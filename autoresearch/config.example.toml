@@ -51,6 +51,20 @@ model = "inherit"
 name = "idea-c"
 model = "inherit"
 
+# ---- 开发方案竞标面板（阶段 5 开发方案员；条目数 = 方案数，默认 3）----
+#      各条目互不通气并行，产出 05-开发方案-案A/B/C…（base 终选/环境方案/实现路线）。
+[[panel.devplan]]
+name = "dev-a"
+model = "inherit"
+
+[[panel.devplan]]
+name = "dev-b"
+model = "inherit"
+
+[[panel.devplan]]
+name = "dev-c"
+model = "inherit"
+
 # ---- 补充实验方案竞标面板（阶段 6 主判据达标后；条目数 = 方案数，默认 3）----
 [[panel.experiment]]
 name = "exp-a"

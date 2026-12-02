@@ -1,17 +1,21 @@
 """旁白稿 md 的机械校验：页面结构、字数预算、格式、口语、数字溯源。
 
-用法: .venv/bin/python scripts/check_narration.py 旁白稿.md [--extract <extract目录>]
+用法: .venv/bin/python scripts/check_narration.py 旁白稿.md --extract extract \
+      --claims claims.json --content content.json
 
-错误(E)必须修复后才能生成 docx；警告(W)需逐条人工确认（确认无误可放行）。
-数字溯源：旁白里出现的数字（十位以上或带小数点）逐个到论文全文 text.md 里找，
-找不到的列出——要么是换算/推导值（应在稿中写明换算关系），要么是写错或编造。
+错误(E)必须修复后才能生成 docx；警告(W)按 quality-gates.md 分中/低级处理。
+正式 pdf2ppt 流程按当前页 claim_ids 绑定的原文摘录核验数字。未传 claims 的旧调用
+仅做全文级数字粗检，不构成论点级证据链。
 """
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
+
+from check_claims import evidence_for_page
 
 H1_RE = re.compile(r"^# ")
 H2_RE = re.compile(r"^##\s+第(\d+)页\s*(.*)$")
@@ -25,32 +29,28 @@ NUM_RE = re.compile(r"(?<![A-Za-z0-9_.])(\d+(?:\.\d+)?)(?![A-Za-z0-9_])")
 # 颜色表述硬规则：「红是什么」不合格，必须「红色/红色区域」
 COLOR_BARE_RE = re.compile(r"[红橙黄绿蓝紫青灰粉白黑](?=[是代表即即为])")
 URL_RE = re.compile(r"https?://|arxiv\.org|doi\.org|\b10\.\d{4,}|www\.")
-HEADING_LIST_RE = re.compile(r"启发[两三四1234]条|启发如下|启发有以下")
 LINK_WORD_RE = re.compile(r"下一步|作为.{0,8}输入|交给|送到|传递给|得到.{0,10}再")
 CHART_MARK_RE = re.compile(r"横轴|纵轴|横坐标|纵坐标")
 METRIC_DIR_RE = re.compile(r"越大越好|越小越好|越高越好|越低越好|越长越好|越短越好|越多越好|越少越好")
-# 图讲解结论句标志：五步模板第 4 步（这张图说明/表明了什么）
+# 数据图在讲到坐标/图例时，还应给出趋势或比较结论；方法图走机制讲解模板。
 CONCLUSION_RE = re.compile(r"结论|说明|表明|意味着|可以看出|看得出|赢了|胜出|更优|更差|更强|更快|更低|更高|更好|领先|拉开")
-SELF_INSIGHT_RE = re.compile(r"通过这次阅读|给我的启发|我的启发|读.{0,6}启发")
+# 总结中的研究启示应落到有依据的后续方向，不强制第一人称或「开拓道路」话术。
+INSIGHT_DIRECTION_RE = re.compile(r"方向|后续|下一步|可以做|入口|延伸|推广|改进|验证|结合")
 FILLER = ("卡住", "对症", "说白了", "所以呢", "说白", "咱们", "呃，", "嗯，", "那个那个")
+# AI 腔/互联网黑话：学术讲解里出现即警告——换成具体机制或事实描述
+# （不含「闭环」「心智」等可能是正当术语的词）
+AI_BUZZ = ("赋能", "抓手", "沉淀", "打法", "组合拳", "亮眼", "重磅", "赛道",
+           "护城河", "底层逻辑", "顶层设计", "破圈", "出圈", "私域")
 SECTIONS = ["一.论文概述", "二.研究背景", "三.研究问题", "四.传统研究现状",
             "五.本文研究方法", "六.示例说明", "七.实验结果", "八.总结"]
-NARRATION_MAX = 7000   # 30 分钟 × 200 字/分钟（讲清优先，不做压缩）
-NARRATION_MIN = 5000
-NARRATION_TARGET_MIN = 5500
+# 统一长讲预算：50–60 分钟（讲清优先，不做压缩）。
+# 10000 字 ≈ 50 分钟、12500 字 ≈ 62 分钟，13000 是硬上限
+NARRATION_MAX = 13000
+NARRATION_MIN = 10000
+NARRATION_TARGET_MIN = 10500
 COVER_MAX = 160        # 封面/参考文献/结束页等短页上限
-PAGE_MIN, PAGE_MAX = 200, 560
-MIN_PAGES, MAX_PAGES = 18, 26
-
-
-def apply_video_budgets():
-    """视频长讲版预算（pdf2video 调用时 --video）：45–60 分钟，讲清优先。"""
-    global NARRATION_MAX, NARRATION_MIN, NARRATION_TARGET_MIN
-    global PAGE_MIN, PAGE_MAX, MIN_PAGES, MAX_PAGES
-    NARRATION_MAX, NARRATION_MIN = 13000, 9000
-    NARRATION_TARGET_MIN = 9500
-    PAGE_MIN, PAGE_MAX = 240, 700
-    MIN_PAGES, MAX_PAGES = 28, 40
+PAGE_MIN, PAGE_MAX = 240, 700
+MIN_PAGES, MAX_PAGES = 28, 40
 
 errors: list[str] = []
 warns: list[str] = []
@@ -82,7 +82,10 @@ def page_paras(lines, start):
     return out
 
 
-def check(md_path: Path, extract: Path | None):
+def check(md_path: Path, extract: Path | None, claims_data: dict | None = None,
+          content: dict | None = None):
+    errors.clear()
+    warns.clear()
     text = md_path.read_text(encoding="utf-8")
     lines = text.splitlines()
     src_text = extract.joinpath("text.md").read_text(encoding="utf-8") if extract else ""
@@ -135,6 +138,9 @@ def check(md_path: Path, extract: Path | None):
             for word in ("不足", "启发"):
                 if word not in body:
                     err(f"第{num}页总结旁白没有讲到「{word}」——不足与启发是硬性要求")
+            if "启发" in body and not INSIGHT_DIRECTION_RE.search(body):
+                warns.append(f"第{num}页总结旁白讲启发但没落到后续研究方向——"
+                             f"每条启发要给出具体方向、可验证的问题或可执行的改进")
         if title.startswith("六."):
             body = "".join(plain(p) for p in paras)
             if "示例" not in body and "例子" not in body:
@@ -150,14 +156,6 @@ def check(md_path: Path, extract: Path | None):
                 err(f"第{num}页现状旁白没有总起分类（「已有研究分为N类…」）")
             if "原理" not in body or "不足" not in body:
                 err(f"第{num}页现状旁白没有按「每类原理→由原理推出的不足」讲")
-        if title.startswith("八."):
-            body = "".join(plain(p) for p in paras)
-            if HEADING_LIST_RE.search(body):
-                err(f"第{num}页总结旁白用了「启发N条/启发如下」列举式开头——"
-                    f"必须第一人称感受式（「通过这次阅读，我的启发是…」）")
-            if "启发" in body and not SELF_INSIGHT_RE.search(body):
-                err(f"第{num}页总结旁白讲启发但没用第一人称感受式"
-                    f"（「通过这次阅读，给我的启发是…」）")
         if title.startswith("参考文献") or "参考文献" in title:
             body = "".join(plain(p) for p in paras)
             if len([s for s in re.split(r"[。！？]", body) if s.strip()]) > 2:
@@ -166,7 +164,7 @@ def check(md_path: Path, extract: Path | None):
     # ---------- 3. 总字数 ----------
     print(f"[check] 旁白总字数 {total} 字（约 {total/200.0:.1f} 分钟）")
     if total > NARRATION_MAX:
-        err(f"旁白总字数 {total} 字超过 {NARRATION_MAX} 字（30 分钟上限），必须删减")
+        err(f"旁白总字数 {total} 字超过 {NARRATION_MAX} 字硬上限（约 65 分钟），必须删减")
     elif total < NARRATION_MIN:
         err(f"旁白总字数 {total} 字少于 {NARRATION_MIN} 字，内容太薄")
     elif total < NARRATION_TARGET_MIN:
@@ -181,6 +179,9 @@ def check(md_path: Path, extract: Path | None):
         hit = [w for w in FILLER if w in s]
         if hit:
             warn(f"第{i+1}行: 旁白含口语「{'、'.join(hit)}」: {s[:36]}")
+        buzz = [w for w in AI_BUZZ if w in s]
+        if buzz:
+            warn(f"第{i+1}行: 旁白含 AI 腔/互联网黑话「{'、'.join(buzz)}」，换成具体机制或事实: {s[:36]}")
         if EN_MIX_RE.search(s):
             warn(f"第{i+1}行: 疑似整句英文混入中文旁白: {s[:40]}")
         if SPOKEN_EN.search(s):
@@ -221,46 +222,87 @@ def check(md_path: Path, extract: Path | None):
                          f"必须一句「这张图说明/表明…」（谁赢、差多少、趋势是什么）")
 
     # ---------- 5. 数字溯源 ----------
-    if src_text:
-        strip_k = lambda t: re.sub(r"(?<=\d),\s?(?=\d{3}\b)", "", t)
-        src = strip_k(src_text)
-        src_nums = set(m.group(1) for m in NUM_RE.finditer(src))
-        src_nums |= set(re.findall(r"\d+(?:\.\d+)?", src))
+    strip_k = lambda t: re.sub(r"(?<=\d),\s?(?=\d{3}\b)", "", t)
+
+    def missing_numbers(text, evidence):
+        evidence_nums = set(m.group(1) for m in NUM_RE.finditer(strip_k(evidence)))
+        evidence_nums |= set(re.findall(r"\d+(?:\.\d+)?", strip_k(evidence)))
+        missing = set()
+        for match in NUM_RE.finditer(strip_k(plain(text))):
+            number = match.group(1)
+            if "." not in number and float(number) <= 10:
+                continue
+            alternate = number.rstrip("0").rstrip(".") if "." in number else number
+            if number not in evidence_nums and alternate not in evidence_nums:
+                missing.add(number)
+        return sorted(missing)
+
+    if claims_data is not None and content is not None:
+        if not src_text:
+            warns.append("未读取到 extract/text.md；本脚本只按已登记 quote 检查旁白数字，"
+                         "原文页与摘录定位必须另跑 check_claims.py 核验")
+        for _, (line_no, num, title) in sorted(idx_of.items()):
+            body = " ".join(plain(p) for p in page_paras(lines, line_no))
+            evidence, page_claims = evidence_for_page(claims_data, content, num)
+            kind = (content.get("pages") or [{}])[num - 1].get("kind") if num <= len(content.get("pages") or []) else None
+            if not page_claims:
+                if kind in {"text-left", "status", "figure-left"}:
+                    err(f"第{num}页「{title}」没有绑定 claims，不能做论点级数字溯源")
+                continue
+            if not evidence:
+                warns.append(f"第{num}页「{title}」只有图像证据或空摘录，数字须由审核 agent 对照来源页确认")
+                continue
+            for number in missing_numbers(body, evidence):
+                warn(f"第{num}页数字 {number} 未在本页绑定证据中找到；核对数值、单位、比较对象和实验条件，"
+                     f"若是换算/示例值须在 claim.derivation 写明依据")
+    elif src_text:
+        warns.append("未提供 claims.json + content.json：以下仅做全文级数字粗检，不构成论点级溯源")
         missing = {}
         for i, l in enumerate(lines):
             raw = l.strip()
             if not raw or raw.startswith(("#", "**", ">")):
                 continue
-            s = plain(raw)
-            for m in NUM_RE.finditer(strip_k(s)):
-                n = m.group(1)
-                if "." not in n and float(n) <= 10:
-                    continue
-                alt = n.rstrip("0").rstrip(".") if "." in n else n
-                if n not in src_nums and alt not in src_nums:
-                    missing.setdefault(n, []).append(i + 1)
-        for n, where in sorted(missing.items(), key=lambda kv: -len(kv[1]))[:20]:
-            warn(f"数字 {n} 在论文全文中未找到（第{where[:3]}行等）。若是换算值请写明依据，否则修正")
+            for number in missing_numbers(raw, src_text):
+                missing.setdefault(number, []).append(i + 1)
+        for number, where in sorted(missing.items(), key=lambda kv: -len(kv[1]))[:20]:
+            warn(f"数字 {number} 在论文全文中未找到（第{where[:3]}行等）。若是换算值请写明依据，否则修正")
+    else:
+        warns.append("未提供有效的 --extract，未执行全文级数字粗检；这不构成论点级溯源")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("md")
-    ap.add_argument("--extract", default=None, help="extract 目录（用于数字溯源）")
+    ap.add_argument("--extract", default=None, help="extract 目录（旧调用用于全文级数字粗检）")
+    ap.add_argument("--claims", default=None, help="claims.json 路径；与 --content 一起启用论点级数字溯源")
+    ap.add_argument("--content", default=None, help="content.json 路径，提供每页 claim_ids")
     ap.add_argument("--video", action="store_true",
-                    help="视频长讲版预算：28–40 页、9000–13000 字（45–60 分钟）")
+                    help="兼容参数（pdf2video 调用）：预算已统一为长讲版，此开关不改变预算")
     args = ap.parse_args()
-    if args.video:
-        apply_video_budgets()
+    if bool(args.claims) != bool(args.content):
+        print("[check] 错误: --claims 与 --content 必须同时提供", file=sys.stderr)
+        sys.exit(2)
     md = Path(args.md)
     if not md.exists():
         print(f"[check] 错误: 找不到 {md}", file=sys.stderr)
         sys.exit(2)
     extract = Path(args.extract) if args.extract else None
     if extract and not extract.joinpath("text.md").exists():
-        print(f"[check] 警告: {extract}/text.md 不存在，跳过数字溯源", file=sys.stderr)
+        if args.claims:
+            print(f"[check] 警告: {extract}/text.md 不存在；claims 的原文页核对会失败，"
+                  f"本脚本暂只按已登记 quote 检查旁白数字", file=sys.stderr)
+        else:
+            print(f"[check] 警告: {extract}/text.md 不存在，跳过全文级数字粗检", file=sys.stderr)
         extract = None
-    check(md, extract)
+    claims_data = content = None
+    if args.claims:
+        try:
+            claims_data = json.loads(Path(args.claims).read_text(encoding="utf-8"))
+            content = json.loads(Path(args.content).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"[check] 错误: claims/content JSON 读取失败：{exc}", file=sys.stderr)
+            sys.exit(2)
+    check(md, extract, claims_data, content)
     for w in warns:
         print(f"W  {w}")
     for e in errors:

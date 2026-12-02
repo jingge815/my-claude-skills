@@ -309,7 +309,7 @@ def via_pillow(pptx, out_dir, dpi=100):
                             buc = ppr.find(A + "buChar")
                             if buc is not None and buc.get("char"):
                                 bu = buc.get("char")
-                        # 项目符号（▶/●）在预览里也要能看见：作为独立 seg 前置
+                        # 项目符号（◆/●）在预览里也要能看见：作为独立 seg 前置
                         if bu and segs:
                             segs = [(bu, segs[0][1], "#5B7DB1")] + segs
                         avail = max(10, w - marL - 0.1 * scale)
@@ -355,6 +355,51 @@ def via_pillow(pptx, out_dir, dpi=100):
     return out
 
 
+def make_contact_sheet(pngs, out_dir, cols=4, thumb_w=480):
+    """全片拼图：一张网格图把整副 deck 缩略并排，用肉眼看跨页节奏。
+
+    逐页检查看不出的问题在这里暴露：密度忽高忽低、连续多页无图、
+    标题/版式漂移、全片风格不一致。审核 agent 先看拼图总览，再逐页细看。
+    """
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        return None
+    pages = []
+    for p in pngs:
+        m = re.search(r"(\d+)\.png$", os.path.basename(p))
+        pages.append((int(m.group(1)) if m else 0, p))
+    if len(pages) < 2:
+        return None
+    thumbs = []
+    for no, p in pages:
+        im = Image.open(p).convert("RGB")
+        h = int(im.height * thumb_w / im.width)
+        thumbs.append((no, im.resize((thumb_w, h), Image.LANCZOS)))
+    th_h = max(t.height for _, t in thumbs)
+    label_h, gap = 26, 10
+    rows = (len(thumbs) + cols - 1) // cols
+    W = cols * thumb_w + (cols + 1) * gap
+    H = rows * (th_h + label_h) + (rows + 1) * gap
+    sheet = Image.new("RGB", (W, H), "#DDDDDD")
+    d = ImageDraw.Draw(sheet)
+    font_path = next((c for c in FONT_CANDIDATES if os.path.exists(c)), None)
+    try:
+        font = ImageFont.truetype(font_path, 16) if font_path else ImageFont.load_default()
+    except Exception:
+        font = ImageFont.load_default()
+    for k, (no, t) in enumerate(thumbs):
+        r, c = divmod(k, cols)
+        x = gap + c * (thumb_w + gap)
+        y = gap + r * (th_h + label_h + gap)
+        d.rectangle([x - 1, y - 1, x + thumb_w + 1, y + t.height + 1], outline="#888888")
+        sheet.paste(t, (x, y))
+        d.text((x + 4, y + t.height + 5), "第%d页" % no, fill="#202830", font=font)
+    out = os.path.join(out_dir, "contact_sheet.png")
+    sheet.save(out)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description="把 pptx 逐页渲成 PNG 供肉眼核对")
     ap.add_argument("--pptx", required=True)
@@ -387,6 +432,10 @@ def main():
     print("已出 %d 页：%s" % (len(pngs), args.out_dir))
     for p in pngs:
         print("  %s" % p)
+    sheet = make_contact_sheet(pngs, args.out_dir)
+    if sheet:
+        print("全片拼图：%s" % sheet)
+        print("先看拼图总览跨页节奏（密度忽高忽低、连续无图页、版式漂移），再逐页细看")
     print("\n逐页看一遍：图是否读得清、图文是否挤在一起、"
           "一页是否一边满一边空。没看过的页不算完成。")
 

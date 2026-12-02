@@ -7,6 +7,10 @@
 #
 # 配置原则（角色分层）：
 #   判定与深度评审用强模型（leader 档），检索与核验可用便宜档，写作与统稿用强写作档。
+#   分档降本建议（外部实测角色分工+低档干活可省约 8 成成本）：
+#     低档可胜任（量大、产出有机械校验/抽查兜底）：worker.search、worker.read、worker.build
+#     中档起步（格式化产出、协议性强）：worker.figure、worker.fix
+#     强档（判定与写作质量直接决定成稿水平）：leader、worker.write、panel.idea、panel.review
 
 # ---- 主编排与判定：思路竞标判定、阶段裁决、终审 ----
 [leader]

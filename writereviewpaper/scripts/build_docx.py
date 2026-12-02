@@ -4,6 +4,7 @@
 用法：
   python3 build_docx.py <综述.md> --out <综述.docx>          # 构建
   python3 build_docx.py <综述.docx> --src <综述.md> --check  # 结构自检（构建后必跑）
+  python3 build_docx.py <综述.md> --bib <综述.bib>            # 文献表导出 BibTeX（可单独用）
 
 依赖 python-docx（系统 python3 已装 1.2.0；无则 pip install python-docx）。
 md 是单一事实源，docx 由本脚本从 md 生成，禁止两边各改一半。
@@ -22,6 +23,9 @@ md → docx 映射：
 
 --check 自检项（任一失败退出 1）：主标题存在；内嵌图片数 = md 图片数；表格数 = md 表格数；
   段落数 ≥ md 非空行数的 90%；正文段首行缩进 > 0（抽查前 5 段）；图题/表题段居中；图片宽 ≤16cm。
+--bib 导出（启发式 GB/T 7714 → BibTeX，key 为 refN）：每条前附原文注释行，投稿前人工核对；
+  题名/作者按 ". " 切分，[J]/[C]/[M]/[D]/[EB/OL] 映射 article/inproceedings/book/phdthesis/misc，
+  卷(期):页码与年份尽力识别，识别不了的字段留空不编造。
 退出码：0 成功；1 自检失败；2 构建/IO 错误；3 参数错误。
 """
 
@@ -275,30 +279,131 @@ def check(docx_path: str, md_path: str) -> int:
     return 0
 
 
+BIB_TYPE_RE = re.compile(r"\[(J|C|M|D|G|N|R|A|P|S|Z|EB|DB|CP)(?:/OL)?\]")
+BIB_TYPE_MAP = {"J": "article", "C": "inproceedings", "M": "book", "D": "phdthesis"}
+VENUE_KEY = {"article": "journal", "inproceedings": "booktitle", "book": "publisher"}
+
+
+def collect_refs(lines: list[str]) -> list[tuple[int, str]]:
+    """参考文献区条目收集：[N] 起始，续行并入，直到下一条目；遇后续标题（如附录）即止。"""
+    refs, in_refs, cur = [], False, None
+    for raw in lines:
+        s = raw.strip()
+        if not in_refs:
+            if REF_HEAD_RE.match(s):
+                in_refs = True
+            continue
+        if in_refs and s.startswith("#"):
+            break                                    # 参考文献区结束（后随附录等，不吞进末条）
+        m = re.match(r"^[\[［](\d+)[\]］]\s*(.*)", s)
+        if m:
+            if cur:
+                refs.append(cur)
+            cur = [int(m.group(1)), [m.group(2)]]
+        elif cur is not None and s:
+            cur[1].append(s)
+    if cur:
+        refs.append(cur)
+    return [(n, " ".join(buf)) for n, buf in refs]
+
+
+def _bib_authors(a: str) -> str:
+    a = a.strip().rstrip(".").strip()
+    has_others = bool(re.search(r"[,，]?\s*(等|et\s+al\.?)\s*\.?$", a))
+    a = re.sub(r"[,，]?\s*(等|et\s+al\.?)\s*\.?$", "", a).strip()
+    names = [n.strip() for n in re.split(r"[,，;；]", a) if n.strip()]
+    out = " and ".join(names)
+    if has_others:
+        out += (" and " if out else "") + "others"
+    return out
+
+
+def export_bib(md_path: str, bib_path: str) -> int:
+    refs = collect_refs(open(md_path, encoding="utf-8").read().splitlines())
+    out = ["% 由 build_docx.py 从 md 文献表启发式转换（GB/T 7714 → BibTeX）；每条上方注释为原文，投稿前请人工核对。",
+           "% key 为 refN，与正文 [N] 编号一致。"]
+    for num, text in refs:
+        m = BIB_TYPE_RE.search(text)
+        if m:
+            head, tail = text[:m.start()].strip(), text[m.end():].strip()
+            etype = BIB_TYPE_MAP.get(m.group(1), "misc")
+        else:
+            parts = text.split(". ", 2)
+            head = ". ".join(parts[:2])
+            tail = parts[2] if len(parts) > 2 else ""
+            etype = "misc"
+        # GB/T 格式为「题名[C]. 出处, 年…」，摘掉类型标记后出处串以 ". " 开头，剥净
+        tail = re.sub(r"^[\s.,，．:：]+", "", tail).strip()
+        authors, _, title = head.partition(". ")
+        year_m = re.search(r"(?:19|20)\d{2}", tail)
+        year = year_m.group(0) if year_m else ""
+        venue = tail[:year_m.start()].strip().rstrip(",，").strip() if year_m else \
+            tail.split(":")[0].rstrip(".").strip()
+        fields = []
+        if authors:
+            fields.append(f"author = {{{_bib_authors(authors).strip()}}}")
+        if title:
+            fields.append(f"title = {{{title.strip().rstrip('.')}}}")
+        if venue:
+            fields.append(f"{VENUE_KEY.get(etype, 'note')} = {{{venue}}}")
+        if year:
+            fields.append(f"year = {{{year}}}")
+        vn = re.search(r"(\d+)\s*[\(（]\s*(\d+)?\s*[\)）]", tail)
+        if vn:
+            if vn.group(1):
+                fields.append(f"volume = {{{vn.group(1)}}}")
+            if vn.group(2):
+                fields.append(f"number = {{{vn.group(2)}}}")
+        pg = re.search(r"(\d+)\s*[-–—]\s*(\d+)\s*\.?$", tail)
+        if pg:
+            fields.append(f"pages = {{{pg.group(1)}--{pg.group(2)}}}")
+        out.append(f"% 原文: [{num}] {text}")
+        out.append(f"@{etype}{{ref{num},")
+        out.extend(f"  {f}," for f in fields)
+        out.append("}")
+        out.append("")
+    with open(bib_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(out) + "\n")
+    if not refs:
+        print(f"[docx] WARN BibTeX 导出 0 条：{os.path.basename(md_path)} 未找到「参考文献」区或区下无 [N] 条目",
+              file=sys.stderr)
+    print(f"[docx] BibTeX 导出完成：{len(refs)} 条 → {bib_path}")
+    return len(refs)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="综述 md → docx 构建/自检")
     ap.add_argument("path", help="构建模式给 md；--check 模式给 docx")
     ap.add_argument("--out", help="输出 docx 路径（构建模式）")
     ap.add_argument("--src", help="源 md 路径（--check 模式）")
     ap.add_argument("--check", action="store_true", help="自检模式")
+    ap.add_argument("--bib", help="文献表导出 BibTeX 路径（可与 --out 同用，也可单独用）")
     args = ap.parse_args()
     if args.check:
         if not args.src:
             ap.error("--check 需要 --src <md>")
             return 3
         return check(args.path, args.src)
-    if not args.out:
-        ap.error("构建模式需要 --out <docx>")
+    if not args.out and not args.bib:
+        ap.error("构建模式需要 --out <docx>（或只做 --bib 导出）")
         return 3
     if not os.path.exists(args.path):
         print(f"[docx] 输入不存在：{args.path}", file=sys.stderr)
         return 2
-    try:
-        build(args.path, args.out)
-    except Exception as e:  # noqa: BLE001
-        print(f"[docx] 构建失败：{e}", file=sys.stderr)
-        return 2
-    return 0
+    rc = 0
+    if args.bib:
+        try:
+            export_bib(args.path, args.bib)
+        except Exception as e:  # noqa: BLE001
+            print(f"[docx] BibTeX 导出失败：{e}", file=sys.stderr)
+            rc = 2
+    if args.out and rc == 0:
+        try:
+            build(args.path, args.out)
+        except Exception as e:  # noqa: BLE001
+            print(f"[docx] 构建失败：{e}", file=sys.stderr)
+            rc = 2
+    return rc
 
 
 if __name__ == "__main__":

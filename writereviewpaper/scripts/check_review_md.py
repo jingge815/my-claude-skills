@@ -3,11 +3,13 @@
 
 用法：
     check_review_md.py <综述.md> [--figs-dir <dir>] [--json <report.json>] [--quiet]
-                        [--allow F03,F07]
+                        [--allow F03,F07] [--citemap <out.json>]
     --figs-dir   图片相对路径备选根目录（默认：md 所在目录；先按 md 目录解析再按 figs-dir）
     --json       全部发现（check/level/line/message/evidence）与汇总计数写到该文件
     --quiet      不打印通过项与 I 级提示
     --allow      列出的检查项照常打印但不计入退出码（阶段 5 图未画完时：--allow F03,F07）
+    --citemap    引用句-文献映射导出：每条文献的正文引用行号 + 文献表条目（供投稿前
+                 人工抽查"引用句支持性"；与正常校验叠加执行）
 
 输出：每条发现一行 ``[check] E<nn> L<line>: <message>``（E 错误 / W 警告 / I 提示），
 末行 ``[check] 结果: 错误 N / 警告 M / 检查项 K``；退出码 1 当且仅当存在错误（--allow 除外）。
@@ -361,6 +363,55 @@ def _finish_para(f: Findings, start: int, buf: list[str]) -> None:
         f.add("F14", "W", start, f"段落 {han} 汉字超过 400 上限，建议拆为总说+分说")
 
 
+def export_citemap(md_path: str, out_path: str) -> int:
+    """引用句-文献映射：每条文献的正文引用行号 + 文献表条目，供投稿前人工抽查支持性。"""
+    lines = open(md_path, encoding="utf-8").read().splitlines()
+    ref_start = None
+    for idx, line in enumerate(lines, 1):
+        if re.match(r"^#{1,6}\s*(参考文献|references|bibliography)\s*$", line, re.I):
+            ref_start = idx
+            break
+    cite_pat = re.compile(r"\[(\d+(?:\s*[,，\-–]\s*\d+)*)\]")
+    cites: dict[int, list[int]] = {}
+    body_limit = ref_start or len(lines) + 1
+    for idx, line in enumerate(lines, 1):
+        if idx >= body_limit:
+            break
+        for m in cite_pat.finditer(strip_inline_code(line)):
+            for part in re.split(r"[,，]", m.group(1)):
+                part = part.strip()
+                if re.match(r"^\d+\s*[\-–]\s*\d+$", part):
+                    a, b = (int(x) for x in re.split(r"[\-–]", part))
+                    rng = range(min(a, b), max(a, b) + 1)
+                elif part.isdigit():
+                    rng = [int(part)]
+                else:
+                    continue
+                for n in rng:
+                    lst = cites.setdefault(n, [])
+                    if not lst or lst[-1] != idx:   # 同行多写法只记一次
+                        lst.append(idx)
+    ref_entries: dict[int, str] = {}
+    if ref_start:
+        for line in lines[ref_start:]:
+            m = re.match(r"^\s*[\[［](\d+)[\]］]\s*(.*)", line.strip())
+            if m:
+                ref_entries[int(m.group(1))] = m.group(2).strip()
+    result = {
+        "说明": "引用句-文献映射：refs.<n>.lines 为正文引用行号（人工抽查打开这些行核对支持性），entry 为文献表条目",
+        "refs": {
+            str(n): {"lines": cites.get(n, []), "count": len(cites.get(n, [])),
+                     "entry": ref_entries.get(n, "")}
+            for n in sorted(set(cites) | set(ref_entries))
+        },
+        "未在正文引用的文献编号": [str(n) for n in sorted(set(ref_entries) - set(cites))],
+    }
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(result, fh, ensure_ascii=False, indent=1)
+    print(f"[check] 引用映射导出：{len(result['refs'])} 条文献 → {out_path}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="综述论文 md 机械校验")
     ap.add_argument("md")
@@ -368,8 +419,16 @@ def main() -> int:
     ap.add_argument("--json")
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--allow", default="")
+    ap.add_argument("--citemap")
     args = ap.parse_args()
     allow = {a.strip().upper() for a in args.allow.split(",") if a.strip()}
+
+    if args.citemap:
+        try:
+            export_citemap(args.md, args.citemap)
+        except Exception as e:  # noqa: BLE001
+            print(f"[check] 引用映射导出失败：{e}", file=sys.stderr)
+            return 2
 
     f = check(args.md, args.figs_dir, args.quiet)
     for item in f.items:
