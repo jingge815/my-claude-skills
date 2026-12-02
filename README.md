@@ -18,7 +18,8 @@ dev-flow/flow.py 一键确定性执行器（门禁+心跳+状态+决策日志+wo
     ├─ S3 实施        tdd-implement（核心目标/仓库/验证命令注入提示词；DAG 单元可并行）
     ├─ S4 质量闭环    生成任务级配置调 review-fix-loop = code-review-doc（合规闸）↔ tdd-implement
     │                 阶段五，默认 20 轮直到阻塞级清零；高风险追加 pstack/interrogate（对抗闸）
-    ├─ S5 交付        techdoc（评审通过后 loop run_techdoc 自动生成；--stage S5 可单独补跑）
+    ├─ S5 交付        techdoc（评审通过后 loop run_techdoc 自动生成；--stage S5 可单独补跑；
+    │                 按内容类型表达+语义选图，check_techdoc.py 机械校验+语义自检）
     │
     └─ P 性能支路     perf-optimize（单点）/ hill-climb（持续）→ 回 S4 双闸
 
@@ -78,7 +79,7 @@ autoresearch 总编排器（主 agent 只调度：brief/派发/机械校验/判�
 | tdd-implement | 设计→TDD 代码实施 + 评审问题修复（偏差自主性三级；代码量六条硬约束；评审问题点名一个清一类——同类实例遍历全修；昂贵测试例外通道；任务级 worktree；DAG 并行） | "按设计文档开始开发""按评审文档改一改" | 上游 tech-design-doc / code-review-doc；下游 code-review-doc |
 | code-review-doc | 三份文档为基准的合规性评审（含代码量六条硬约束；只评审不改代码；改动速览+涉及文件带职责+术语表） | "评审一下这次改动" | 上游 tdd-implement；下游 tdd-implement 阶段五 |
 | review-fix-loop | 评审↔修复自动迭代程序（loop.py，可配 interrogate 对抗阶段与 techdoc 收尾） | `python3 loop.py` | 上游 code-review-doc/tdd-implement；下游 techdoc |
-| techdoc | 最终交付技术文档（只读代码不改代码；术语首现白话+类比、成块代码前后白话、文末术语表） | "写一份最终技术文档" | 上游全流程 |
+| techdoc | 通用/交付技术文档（只读代码不改代码；概念与交付以段落为主、操作指南步骤化、参考内容表格化；短文档可裁剪导语/总体图/术语表；按语义选图且主题中立；check_techdoc.py 查占位符/图表引用/围栏/链接/路径行号/套话/中文格式，可用 mmdc 渲染 Mermaid；证据状态与敏感信息仍做语义核对） | "写一份最终技术文档" | 上游全流程 |
 
 ### 二、pstack 借用技能（`pstack/` 子文件夹，保留英文名与英文正文）
 
