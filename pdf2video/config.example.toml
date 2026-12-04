@@ -9,6 +9,8 @@ rate = "-8%"                    # edge 后端：稍慢更自然，太快就是"A
 pitch = "+2Hz"
 volume = "+0%"
 [voice.cosy]
+seed = 20261201                  # 采样 seed
+seed_strategy = "unified"       # unified=全片同 seed（页间韵律一致，推荐）；per_page=base+页号（旧行为）
 model_dir = ""                  # CosyVoice2 模型目录（真实路径只写 config.toml；留空自动发现）
 speaker = "中文女"               # sft 模式内置说话人；cross 模式留空走克隆
 prompt_voice = "zh-CN-XiaoyiNeural"  # 克隆提示音（用户选定 cosy2_xiaoyi 晓伊版）
@@ -17,7 +19,9 @@ speed = 1.0
 seed = 20261201                 # 采样种子（每页 +页号）：页间听感一致、重跑同结果
 threads = 96
 
-[quality]                    # 三致性门禁与音频后处理（语速/响度/音色页页一致）
+[quality]
+f0_dev_max = 0.08              # 逐页 F0 中位对全片中位偏差上限（语调一致门禁）
+f0_range_dev_max = 0.25        # 逐页 F0 起伏范围偏差上限                    # 三致性门禁与音频后处理（语速/响度/音色页页一致）
 rate_band = 0.12                 # 逐页语速对中位数最大偏差（超了报错）
 rate_fix_trigger = 0.06          # audio_polish 开始做时间缩放的阈值
 rate_atempo_max = 0.15           # atempo 限幅（±15% 内听感无差）

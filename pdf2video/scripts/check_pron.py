@@ -104,7 +104,8 @@ def main():
             orig = orig_sents[i] if i < len(orig_sents) else ""
             orig_join = "".join(textmap.tokenize(orig))
             risky = bool(ASCII_TOKEN.search(sp)) \
-                or "".join(textmap.tokenize(sp)) != orig_join
+                or "".join(textmap.tokenize(sp)) != orig_join \
+                or re.search(r"\d", sp)            # P3：含数字句强制回验
             if not (args.all or risky):
                 continue
             t0 = max(0.0, span[0] - 0.25)
@@ -124,31 +125,57 @@ def main():
             readings += [str(r) for o, r in (p.get("pron_map") or [])
                          if str(r) and str(r) in sp]
             miss_rd = [r for r in readings if not phrase_heard(r, h)]
-            bad = bool(missing) or bool(miss_rd) or sim < args.hard_sim
+            # P3：句长自适应——预期 n 字里错 1 字的相似度 ≈ 1-2/n，
+            # 固定 hard_sim 会让 40 字句吞掉单字错。按「错≥2 字」折算：
+            n_e = max(4, len(e))
+            hard_ad = max(args.hard_sim, 1 - 2.2 / n_e)
+            # 双向 diff：转写有而预期没有的连续插入段（幻觉添词，如多念「会后」）
+            inserts = []
+            sm = difflib.SequenceMatcher(None, e, h)
+            for tag, i1, i2, j1, j2 in sm.get_opcodes():
+                if tag in ("insert", "replace") and j2 - j1 >= 2:
+                    frag = h[j1:j2]
+                    if re.search(r"[\u4e00-\u9fff\d]", frag) and frag not in e:
+                        inserts.append(frag)
+            bad = bool(missing) or bool(miss_rd) or bool(inserts) or sim < hard_ad
             warn = not bad and sim < args.sim
             n_check += 1
             item = {"page": int(key), "i": i, "sim": round(sim, 3),
                     "terms": toks, "missing": missing, "missing_readings": miss_rd,
+                    "inserts": inserts[:4], "hard_sim_used": round(hard_ad, 3),
                     "expected": sp, "heard": heard.strip()}
             report.append(item)
             if bad:
                 n_bad += 1
                 item["verdict"] = "bad"
-                print("第%2s页 句%02d ✗ 相似度 %.2f 缺术语 %s 缺读法 %s"
-                      % (key, i, sim, missing, miss_rd))
+                print("第%2s页 句%02d ✗ 相似度 %.2f 缺术语 %s 缺读法 %s 多念 %s"
+                      % (key, i, sim, missing, miss_rd, inserts[:2]))
                 print("    预期：%s" % sp[:60])
                 print("    实际：%s" % heard.strip()[:60])
             elif warn:
                 item["verdict"] = "warn"
                 print("第%2s页 句%02d ⚠ 相似度 %.2f（术语与读法都在场，"
                       "多为 ASR 笔误；不放心可人耳抽听）" % (key, i, sim))
-    json.dump(report, open(os.path.join(work, "pron_check.json"), "w"),
+    # P3b：人工放行写独立 pron_overrides.json——重跑本脚本不覆盖判定。
+    # override 键 "页:i"，值 {"verdict":"ok","note":...}；命中即改为 ok。
+    ov_p = os.path.join(work, "pron_overrides.json")
+    ovr = json.load(open(ov_p)) if os.path.exists(ov_p) else {}
+    n_ov = 0
+    for it in report:
+        k = "%d:%d" % (it["page"], it["i"])
+        if k in ovr and it.get("verdict") == "bad":
+            it["verdict"] = "ok"
+            it["override_note"] = ovr[k].get("note", "")
+            n_ov += 1
+    report2 = report
+    json.dump(report2, open(os.path.join(work, "pron_check.json"), "w"),
               ensure_ascii=False, indent=1)
-    n_warn = sum(1 for x in report if x.get("verdict") in ("warn", "bad"))
+    n_bad = sum(1 for x in report2 if x.get("verdict") == "bad")
+    n_warn = sum(1 for x in report2 if x.get("verdict") in ("warn", "bad"))
     print("读音回验：%d 句检查，%d 句硬错（缺术语/缺读法/内容不对），%d 句警告；"
           "硬错对照上面「预期 vs 实际」：真读错→补 pron.json 后 tts --only 重合成，"
-          "ASR 误报→在 pron_check.json 标 ok 放行 → pron_check.json"
-          % (n_check, n_bad, n_warn - n_bad))
+          "ASR 误报→写 pron_overrides.json（{\"页:i\":{\"verdict\":\"ok\",\"note\":\"\"}}）放行（%d 条已放行）→ pron_check.json"
+          % (n_check, n_bad, n_warn - n_bad, n_ov))
     if n_bad:
         raise SystemExit(1)
 

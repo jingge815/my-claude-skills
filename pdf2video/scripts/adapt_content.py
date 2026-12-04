@@ -140,6 +140,13 @@ def check_residue(content):
     cv = content["pages"][0] if content["pages"] else {}
     if any(cv.get(f) for f in ("presenter", "org")):
         bad.append("封面页 presenter/org 未清空")
+    # P7：校验「删除」而不只「残留」——概述页必须已删（宽正则，不依赖
+    # 生成侧 kind 硬编码；确要保留须在 adapt_notes.json 记录显式决策）
+    overview = [str(p.get("title", "")) for p in content.get("pages", [])
+                if re.search(r"^一[.、]\s*概述|论文概述", str(p.get("title", "")))]
+    if overview:
+        bad.append("概述页未删除（%s）——删页判定未命中 kind 变体，手工删除"
+                   "或在 adapt_notes.json 记录保留决策" % overview[:2])
     return bad, warn
 
 

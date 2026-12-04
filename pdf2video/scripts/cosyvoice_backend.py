@@ -212,7 +212,12 @@ def run_job(job_path):
         bk.speed = float(pg.get("speed", job.get("speed", 1.0)))
         seed = pg.get("seed")
         if seed is None:
-            seed = base_seed + int(pg["no"]) if base_seed else None
+            # seed_strategy：unified=全片同一 seed（页间韵律一致性最优）；
+            # per_page=base+页号（旧行为，页间采样独立、韵律手感会漂移）。
+            if base_seed and job.get("seed_strategy", "per_page") == "unified":
+                seed = base_seed
+            else:
+                seed = base_seed + int(pg["no"]) if base_seed else None
         t0 = _time.time()
         audio = bk.synth(text, seed=seed)
         if audio is None:
@@ -227,8 +232,11 @@ def run_job(job_path):
         }
         print("  第%d页 %.1fs 音频（合成 %.0fs，seed=%s）"
               % (pg["no"], len(audio) / SR, _time.time() - t0, seed), flush=True)
-    _json.dump(result, open(os.path.join(out_dir, "tts_cosy.json"), "w"),
-               ensure_ascii=False, indent=1)
+    _jp = os.path.join(out_dir, "tts_cosy.json")
+    _tmp = _jp + ".tmp"
+    with open(_tmp, "w", encoding="utf-8") as _f:      # 原子写：kill 中途不留半文件
+        _json.dump(result, _f, ensure_ascii=False, indent=1)
+    os.replace(_tmp, _jp)
     print("JOB_DONE")
 
 

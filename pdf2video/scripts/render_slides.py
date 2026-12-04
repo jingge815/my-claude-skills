@@ -56,6 +56,7 @@ def render_base_pngs(pptx, out_dir, dpi):
         raise SystemExit("找不到 pdf2ppt/scripts/preview_slides.py：%s\n"
                          "pdf2video 以 pdf2ppt 为前置技能，两个技能须在同一 skills 目录下"
                          % PDF2PPT_SCRIPTS)
+    _clean_stale_slides(out_dir)
     pngs = preview_slides.via_soffice(pptx, out_dir, dpi=dpi)
     mode = "soffice"
     if not pngs:
@@ -201,6 +202,14 @@ def extract_slots(pptx, kinds, fig_counts, px_w, px_h):
         r["figures"] = [to_px(f) for f in r["figures"]]
     return pages
 
+
+
+def _clean_stale_slides(slides_dir):
+    """清掉上一版残留的 slide-*.png：旧页数不同时 glob 会把新旧混排，
+    sorted 交叉编号致整册错位（且 check_video 页序自洽校验抓不到）。"""
+    import glob as _g
+    for old in _g.glob(os.path.join(slides_dir, "slide-*.png")):
+        os.remove(old)
 
 def main():
     ap = argparse.ArgumentParser(description="pptx→视频底图+槽位几何")

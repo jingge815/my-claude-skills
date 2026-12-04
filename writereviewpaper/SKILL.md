@@ -60,8 +60,8 @@ description: 当用户给出一个综述主题（一段 prompt），要求完成
 | 2 检索下载建库 | 检索员 1–3（按子主题并行） | 检索大纲 | `02-资料库/`（pdfs/、texts/、index.md、待下载清单.md、引文追踪.md、检索日志.md） | `references/stage-2-collect.md` | 入库全文 ≥100 篇或"入库+待下载清单"经用户确认补齐后达标 |
 | 3 遴选与分片阅读 | 遴选员 → 阅读员 N（并行，每片 ≤15 篇） | 资料库 | `02-资料库/index.md` 遴选标注、`03-阅读总结.md`（分片合并，头部含矛盾/分歧条目清单） | `references/stage-3-read.md` | 每篇入库论文有阅读总结条目；拟引用篇八字段齐全；基准/理论/综述类论文带类型附加字段 |
 | 4 写作思路竞标与写作方案 | 思路员 ×3（并行互不通气）→ 主 agent 五条标准判定 → 方案员 → 素材员 ×N（按章并行） | 阅读总结 + index.md | `04-思路-案A/B/C.md`、`04-思路判定.md`、`04-写作方案.md`、`04-素材包/` | `references/stage-4-idea.md` | 三案槽位齐全、五条标准逐案评语、基准案唯一、写作方案细化到章-段-图、用户确认 |
-| 5 正文写作 | 写手（分章并行 ≤3）→ 统稿员 | 写作方案 + 素材包 + 阅读总结 | `06-综述.md`（图位留占位与图规格）、`06-口径表.md` | `references/stage-5-writing.md`（含写作总纲与逐句范式）+ `references/writing-rules.md` | 章节齐全、`check_review_md.py --allow F03` 退出码 0、统稿员一致性记录落盘 |
-| 6 画图 | 画图员（每图 1 个，并行 ≤5）→ 图评员 | 图规格 + 正文相关段 | `figs/figN.spec.json`、`figs/figN.png`、`figs/figN.png.audit.txt` | `references/figures.md` | 每图机械审计全 PASS、视觉自检 ≥2 轮、图评问题清零、图内术语与正文逐字一致 |
+| 5 正文写作 | 写手（分章并行 ≤3）→ 统稿员 → **题目竞标员 ×3–4（成文后命题）** | 写作方案 + 素材包 + 阅读总结 | `06-综述.md`（图位留占位与图规格）、`06-口径表.md`、`06-题目判定.md` | `references/stage-5-writing.md`（含写作总纲与逐句范式）+ `references/writing-rules.md` + `stage-4-idea.md` 第五步（题目竞标） | 章节齐全、`check_review_md.py --allow F03,F19` 退出码 0、统稿员一致性记录落盘、题目按四条标准判定落盘 |
+| 6 画图 | 画图员（每图 1 个，并行 ≤5，先答设计三问）→ 图评员 | 图规格 + 正文相关段 | `figs/figN.spec.json`（含 meta 三问）、`figs/figN.png`、`figs/figN.png.audit.txt` | `references/figures.md` | 每图机械审计全 PASS、视觉自检 ≥2 轮、图评问题清零、图内术语与正文逐字一致、**嵌入后正文删规格注释（F19=0）** |
 | 7 评审修复迭代 | 每轮评审员 1–2（类型轮转，≥10 轮）→ 修复员（异于评审员） | `06-综述.md` + figs + 资料库 | `07-评审/第K轮-问题单.md`、`07-评审/第K轮-修复记录.md`、`07-评审/分数轨迹表.md` | `references/review-standards.md` | ≥10 轮完成、每轮高危问题修复清零、分数轨迹无未处置回退、机械校验全量 0 错误、终审通过 |
 | 8 终检交付 | 主 agent → 构建员 | 全部产物 | `综述终稿.md`（06-综述.md 定版拷贝）、`综述终稿.docx`、`综述终稿.bib`、`08-质量自检.md` | `references/review-standards.md` 交付清单 | 机械校验 0 错误、交付清单逐项"是"、`build_docx.py` 构建与 `--check` 自检退出码均 0 |
 
@@ -76,6 +76,10 @@ description: 当用户给出一个综述主题（一段 prompt），要求完成
 ```bash
 S=~/.claude/skills/writereviewpaper/scripts    # 本技能脚本根（绝对路径，任意工作目录可调）
 python3 $S/check_review_md.py  review-<简称>/06-综述.md --figs-dir review-<简称> [--json review-<简称>/scripts/check.json]
+#   图未嵌入/规格注释未删的中期跑：--allow F03,F19（阶段 5 统稿前）；嵌入后必须全量 0 错误
+#   检查项 30 类：F17 标题样式/F26 章数/F27 展望结论分立、F18 文献空行、F19 注释残留、F20 摘要禁词、
+#   F21 直角引号破折号、F22 AI 味词、F23 括号冒号密度、F24 文献[n]占比、F25 转引自、
+#   F28 摘要≤350 字、F29 全文≤25000 字、F30 展望章题目=未来与展望、F31 结论≤2 段、W28 标题慎用与/和
 python3 $S/check_review_md.py  review-<简称>/06-综述.md --citemap review-<简称>/07-评审/引用映射.json  # 引用句-文献映射，供支持性人工抽查
 python3 $S/draw_figure.py      review-<简称>/figs/figN.spec.json review-<简称>/figs/figN.png   # 画图+审计，退出码非 0 不得嵌入
 python3 $S/build_docx.py       review-<简称>/综述终稿.md --out review-<简称>/综述终稿.docx     # 阶段 8 构建 docx

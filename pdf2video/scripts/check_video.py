@@ -138,29 +138,49 @@ def main():
     if pv.get("w") != 1920 or pv.get("h") != 1080:
         fail("分辨率 %sx%s 不是 1080p" % (pv.get("w"), pv.get("h")))
     else:
-        ok("分辨率 1920x1080，fps=%s" % pv.get("fps"))
+        try:
+            fps_v = float(pv.get("fps") or 0)
+        except (TypeError, ValueError):
+            fps_v = 0.0
+        _fps_exp = float((cfg.get("quality", {}) or {}).get("fps_expected", 30))
+        if not (abs(fps_v - _fps_exp) <= 1.0):
+            fail("帧率 %s 偏离预期 %.0ffps——渲染参数错" % (pv.get("fps"), _fps_exp))
+        else:
+            ok("分辨率 1920x1080，fps=%s" % pv.get("fps"))
     if not pv.get("has_audio"):
         fail("成片没有音轨")
     if abs((pv.get("dur") or 0) - total) > 3:
         fail("成片时长 %.1fs 与时间轴 %.1fs 偏差超 3s" % (pv.get("dur") or 0, total))
     else:
         ok("成片时长 %.1fs（时间轴 %.1fs）" % (pv.get("dur") or 0, total))
+    # P10：时长预算门禁——硬上限 60 分钟，目标带 45-60 分钟
+    _q0 = cfg.get("quality", {}) or {}
+    dur_hard = float(_q0.get("duration_hard_max_s", 3600))
+    dur_min = float(_q0.get("duration_target_min_s", 2700))
+    if total > dur_hard:
+        fail("成片 %.1fs 超 60 分钟硬上限——压 lead/开场卡，不为凑时长注水" % total)
+    elif total < dur_min:
+        warn("成片 %.1fs 低于 %.0f 分钟目标带——讲清优先可不注水，人工确认"
+             % (total, dur_min / 60))
 
     sharp_samples = []
     for pg in timeline["pages"]:
         if pg.get("audio_dur") and pg["audio_dur"] > 2:
             t = pg["t0"] + pg["lead_in"] + pg["audio_dur"] * 0.5
             sharp_samples.append((pg["idx"], t))
+    # P11：清晰度全页覆盖（不再只抽前 8 页）且 fail——后半本糊了必须拦
     sharp_fail = 0
-    for idx, t in sharp_samples[:8]:
+    for idx, t in sharp_samples:
         fdst = os.path.join(frames_dir or "/tmp", "sharp-%02d.png" % idx)
         grab_frame(ff, video, t, fdst)
         s = sharpness(Image.open(fdst))
         if s < 60:
             sharp_fail += 1
-            warn("第%d页抽帧清晰度 %.0f 偏低（模糊/糊码？）" % (idx, s))
-    if sharp_fail == 0:
-        ok("清晰度抽检 %d 帧全部达标（拉普拉斯方差 ≥60）" % min(8, len(sharp_samples)))
+            fail("第%d页抽帧清晰度 %.0f 低于 60（模糊/糊码）——查底图源与 crf"
+                 % (idx, s))
+    if sharp_fail == 0 and sharp_samples:
+        ok("清晰度抽检 %d 帧全部达标（拉普拉斯方差 ≥60，全页覆盖）"
+           % len(sharp_samples))
 
     # ---- 标准2：旁白文字、声音、画面对应 ----
     # 2a. 字幕还原旁白（逐页）
@@ -194,6 +214,52 @@ def main():
             fail("第%d页字幕文本与旁白对不上（字幕 %d 字 vs 旁白 %d 字）"
                  % (no, len(got), len(want)))
     ok("字幕文本逐页还原旁白：%d 页核对" % n_narr_pages)
+
+    # ---- P5：页面↔旁白横向对账（数字一致 + 错位配对 sanity） ----
+    def _nums(s):
+        out = set()
+        for mmm in re.findall(r"\d[\d,\.]*", s or ""):
+            v = mmm.replace(",", "")
+            try:
+                out.add(round(float(v.rstrip(".")), 6))
+            except ValueError:
+                pass
+        return out
+
+    xbad = 0
+    for pg in timeline["pages"][1:]:
+        no = pg.get("page_no")
+        if no is None or no < 1:
+            continue
+        idx = no - 1
+        page = content["pages"][idx] if idx < len(content["pages"]) else {}
+        # 封面/文献/结尾页天然无数字体系，豁免（开场白会念 2.81 等结论数字）
+        if page.get("kind") in ("cover", "refs", "closing"):
+            continue
+        page_blob = json.dumps(page, ensure_ascii=False)
+        pn, nn = _nums(page_blob), _nums(narr.get(str(no), ""))
+        # P5 分级：小数（倍率/百分比类关键数）页面缺失 → 错误；
+        # 整数缺失（多为讲图内细节：头数/档位/序列长）→ 警告（设计自由面）
+        orphan_e = [v for v in nn - pn if v != int(v)]          # 真小数
+        orphan_w = [v for v in nn - pn if v == int(v) and v >= 100]
+        if orphan_e:
+            fail("第%d页旁白关键数字 %s 页面上没有——页面↔旁白口径不一致"
+                 % (no, sorted(orphan_e)[:3]))
+            xbad += 1
+        elif orphan_w:
+            warn("第%d页旁白整数 %s 页面无落点（图内细节/设计自由，确认即可）"
+                 % (no, sorted(orphan_w)[:3]))
+        # 错位 sanity：页标题与旁白首句至少共享一个 2-gram
+        title = str(page.get("title", ""))
+        if len(title) >= 4:
+            grams = {title[i:i + 2] for i in range(len(title) - 1)}
+            head = narr.get(str(no), "")[:60]
+            if not any(g in head for g in grams):
+                warn("第%d页标题「%s」与旁白首句无词面重叠——疑似错位配对"
+                     % (no, title[:20]))
+                xbad += 1
+    if xbad == 0:
+        ok("横向对账：逐页旁白数字与页面文本一致、无错位配对")
 
     # 2b. 字幕时间落在对应页音频窗口
     bad_t = 0
@@ -238,29 +304,40 @@ def main():
     else:
         warn("主播音 %s 不在已知女声白名单，人工确认声音性别与自然度" % voice.get("name"))
     narr_mean = None
-    first_a = next((p for p in timeline["pages"] if p.get("audio_dur") and p["page_no"]), None)
-    if not first_a:
+    narr_pages = [p for p in timeline["pages"] if p.get("audio_dur") and p["page_no"]]
+    if not narr_pages:
         fail("没有任何带旁白的页（tts_narration 没跑或全空）")
-    if first_a:
-        t0 = first_a["t0"] + first_a["lead_in"] + 0.2
-        t1 = t0 + min(first_a["audio_dur"] - 0.4, 20)
-        narr_mean, narr_max = mean_volume(ff, video, t0, t1)
-        if narr_mean is None or narr_mean < -32:
-            fail("人声响度 %.1f dB 过低（听不清解说）" % (narr_mean or -99))
+    # P11b：响度/削波全旁白页抽测（每页取 8s 窗；只测首页会漏后段削波）
+    vol_ok = clip_bad = 0
+    for ap in narr_pages:
+        t0 = ap["t0"] + ap["lead_in"] + 0.2
+        t1 = t0 + min(ap["audio_dur"] - 0.4, 8)
+        if t1 <= t0:
+            continue
+        m, mx = mean_volume(ff, video, t0, t1)
+        if m is None:
+            continue
+        vol_ok += 1
+        if narr_mean is None or m > narr_mean:
+            narr_mean, narr_max = m, mx
+        if mx is not None and mx > -0.5:
+            fail("第%s页音频削波（max %.1f dB）" % (ap["page_no"], mx))
+            clip_bad += 1
+    if vol_ok:
+        if narr_mean < -32:
+            fail("人声响度 %.1f dB 过低（听不清解说）" % narr_mean)
         elif narr_mean > -10:
             warn("人声响度 %.1f dB 偏高，可能刺耳" % narr_mean)
         else:
-            ok("人声响度 %.1f dB（max %.1f dB，无削波）" % (narr_mean, narr_max))
-        if narr_max is not None and narr_max > -0.5:
-            fail("音频削波（max %.1f dB）" % narr_max)
+            ok("人声响度 %.1f dB（max %.1f dB，无削波，%d 页抽测）"
+               % (narr_mean, narr_max, vol_ok))
 
     # ---- 标准4：背景音（默认禁用：纯人声；启用时才验闪避电平） ----
     bgm_enabled = bool(cfg.get("bgm", {}).get("enabled"))
     gap_mean = None
     gaps_found = 0
     for pg in timeline["pages"]:
-        if gaps_found >= 5:
-            break
+        # P11c：不再只测前 5 个间隙——全部可测间隙
         # +0.5 起探（跳过侧链释放期），窗口降到 0.5s——页尾间隙本来只有 ~1.3s
         gap0 = pg["t0"] + pg["lead_in"] + (pg.get("audio_dur") or 0) + 0.5
         gap1 = pg["t0"] + pg.get("seg_dur", pg["t0"] + 4) - 0.15
@@ -408,7 +485,20 @@ def main():
                 continue
             seg = segs[si]
             z0, z1 = z["t"]
-            ov = min(z1, seg["t"][1]) - max(z0, seg["t"][0])
+            # 合并放大的耦合按「同图 figure 段窗口并集」算：build_timeline 会把
+            # 相邻同框放大并成一条长 zoom（绑定首段），与单一首段的重叠必然
+            # 不足窗长一半——按并集算仍要求 zoom 至少一半时间在讲这张图，
+            # 提前/滞后放大的错位依旧会被抓。
+            figwins = [s["t"] for s in segs
+                       if s.get("region") == "figure" and s.get("fig") == z.get("fig")]
+            merged = []
+            for w in sorted(figwins):
+                if merged and w[0] <= merged[-1][1]:
+                    merged[-1][1] = max(merged[-1][1], w[1])
+                else:
+                    merged.append(list(w))
+            ov = sum(min(z1, b) - max(z0, a) for a, b in merged
+                     if min(z1, b) > max(z0, a))
             if seg.get("region") != "figure" or seg.get("fig") != z.get("fig") \
                     or ov < 0.5 * (z1 - z0):
                 fail("第%d页放大段 [%s] 与绑定段（图%s，%s）时间不耦合——"
@@ -422,7 +512,9 @@ def main():
             if not cl or not cl.get("t"):
                 tc_nobind += 1
                 continue
-            if not (cl["t"][0] - couple_tol <= k["t"] <= cl["t"][1] + couple_tol):
+            # cursor t 为页内基准（含 lead_in），cl 为音频内——换算后比对
+            k_audio = k["t"] - pg.get("lead_in", 0.8)
+            if not (cl["t"][0] - couple_tol <= k_audio <= cl["t"][1] + couple_tol):
                 fail("第%d页 %.2fs 光标到位超离所讲分句窗 %s（%s…）——"
                      "鼠标动作与解说不同步"
                      % (pg["page_no"], k["t"], cl["t"], cl.get("text", "")[:12]))
@@ -434,6 +526,32 @@ def main():
         ok("指图时间耦合：光标/放大事件均落在所讲分句/段窗口内（±%.1fs）"
            % couple_tol)
 
+    # ---- P6b：反向门禁——长讲图段缺放大（该放大未放大） ----
+    zoom_min_ck = float(q.get("zoom_min_s", 4.0))
+    nozoom_warn = []
+    for pg in timeline["pages"][1:]:
+        figs = (pg.get("regions") or {}).get("figures") or []
+        segs = pg.get("segments") or []
+        zooms = pg.get("zooms") or []
+        skips = pg.get("zoom_skips") or []
+        fig_time = {}
+        for s in segs:
+            if s.get("region") == "figure" and s.get("fig") is not None:
+                fig_time[s["fig"]] = fig_time.get(s["fig"], 0) + (s["t"][1] - s["t"][0])
+        for fi, tot_t in fig_time.items():
+            if tot_t < zoom_min_ck or fi >= len(figs) or not figs[fi]:
+                continue
+            covered = any(z.get("fig") == fi for z in zooms)
+            if not covered:
+                why = next((k.get("why") for k in skips if k.get("fig") == fi), None)
+                nozoom_warn.append((pg["page_no"], fi, round(tot_t, 1), why))
+    if nozoom_warn:
+        for pno, fi, tt, why in nozoom_warn[:6]:
+            warn("第%d页图%s 讲解 %.1fs 无放大段（%s）——小字图长时间无 zoom 影响可读性"
+                 % (pno, fi, tt, why or "未生成也无 skip 记录，查 build_timeline"))
+    else:
+        ok("放大覆盖：所有长讲图段（≥%.0fs）均有 zoom 或显式 skip 记录" % zoom_min_ck)
+
     # ---- 时间轴核对表：逐段核对的强制产物，覆盖率 100% ----
     review_p = os.path.join(work, "timeline_review.json")
     review = json.load(open(review_p)) if os.path.exists(review_p) else None
@@ -442,6 +560,20 @@ def main():
              "（segments/zooms 全覆盖：{页: {segments: {段号: ok/fixed}, zooms: {...}}}）")
     else:
         rp = review.get("pages") or {}
+        # P12：核对表过期检测（时间轴重建后段号漂移，旧表失效）+ verdict 枚举
+        tl_p = os.path.join(work, "timeline.json")
+        if os.path.exists(tl_p) and os.path.exists(review_p) \
+                and os.path.getmtime(tl_p) > os.path.getmtime(review_p) + 1:
+            warn("timeline_review.json 早于 timeline.json——时间轴重建后核对表"
+                 "可能过期，建议重核并重放校准")
+        VALID = {"ok", "fixed"}
+        bad_v = [v for ent in rp.values()
+                 for field in ("segments", "zooms")
+                 for v in (ent.get(field) or {}).values()
+                 if isinstance(v, str) and v not in VALID]
+        if bad_v:
+            fail("timeline_review verdict 非法（%s…）——只允许 ok/fixed"
+                 % bad_v[:3])
         miss_seg = miss_zoom = 0
         for pg in timeline["pages"][1:]:
             no = str(pg["page_no"])
@@ -490,9 +622,11 @@ def main():
         plines = pg.get("lines") or []
         times = _lt([l["text"] for l in plines], text, aligned, words,
                     float(tp.get("dur") or 0))
+        base = pg["t0"] + pg.get("lead_in", 0.8)   # 词时间为页内相对，行时间为全局
         for l, tt2 in zip(plines, times):
             n_lines_ck += 1
-            if abs(l["t"][0] - tt2[0]) > sync_tol or abs(l["t"][1] - tt2[1]) > sync_tol:
+            if abs(l["t"][0] - (base + tt2[0])) > sync_tol \
+                    or abs(l["t"][1] - (base + tt2[1])) > sync_tol:
                 fail("第%s页字幕「%s…」时间与词级时间戳偏差 >%.2fs——"
                      "时间轴与 tts.json 不同步（改过音频没重建时间轴？）"
                      % (no, l["text"][:12], sync_tol))
@@ -501,6 +635,35 @@ def main():
     if bad_aligner == 0 and bad_line == 0:
         ok("音字同步：词级时间戳为真实对齐产物，%d 行字幕与其一致（±%.2fs）"
            % (n_lines_ck, sync_tol))
+
+    # P1：独立第二意见——8b 是用生成器自己的 line_times 重算（同源自检），
+    # 这里直接「听」成片：抽样行的字幕结束后 0.6s 内若仍有接近行内均值的
+    # 语音能量，说明词还没念完字幕就切走了（提前切行检不出于 8b）。
+    step = max(1, len(tlines) // 60)
+    early_bad = early_ck = 0
+    tl_sorted = sorted(tlines, key=lambda x: x["t"][0])
+    for li, l in enumerate(tl_sorted[::step][:60]):
+        # 只在真间隙处检测：下一行开始距本行结束 ≥0.5s（连续语流下行尾后
+        # 0.6s 必然是下一行的语音，恒真误报）。间隙内应静音——仍有能量
+        # 说明本行词还没念完字幕就切走了（真·切早）。
+        nxt = tl_sorted[li * step + 1] if li * step + 1 < len(tl_sorted) else None
+        if nxt and nxt["t"][0] - l["t"][1] < 0.5:
+            continue
+        e0, e1 = l["t"][1], min(l["t"][1] + 0.6,
+                                (nxt["t"][0] - 0.1) if nxt else total - 0.2)
+        if e1 - e0 < 0.3 or e1 >= total - 0.2:
+            continue
+        in_m, _ = mean_volume(ff, video, l["t"][0], min(e0, l["t"][0] + 1.5))
+        post_m, _ = mean_volume(ff, video, e0, e1)
+        if in_m is None or post_m is None or in_m < -45:
+            continue                      # 行内本来就近静音（纯停顿行）
+        early_ck += 1
+        if post_m > in_m - 6:             # 行尾后 0.6s 仍有近行内能量
+            early_bad += 1
+            warn("字幕「%s…」结束于 %.2fs，其后 0.6s 仍有语音（%+.0f dB）——"
+                 "字幕切早于语音" % (l["text"][:8], e0, post_m - in_m))
+    if early_ck and early_bad == 0:
+        ok("音字独立校验：%d 抽样行结尾后无残留语音（成片能量实测）" % early_ck)
 
     # 成片抽查：字幕行窗口内必须有语音能量（字随声走的最直接证据）
     sub_probe = [l for l in srt if l["end"] - l["start"] > 1.2]
@@ -515,26 +678,36 @@ def main():
     if silent == 0 and sub_probe:
         ok("字幕窗口语音能量抽查：%d 行全部有声" % min(20, len(sub_probe)))
 
-    # ---- 语速一致：逐页语速对全片中位数 ----
+    # ---- 语速一致：逐页语速对全片中位数（句级口径，兼容无句数据旧页） ----
+    # 页级 rate 含句间停顿，会被「快页多停顿/慢页少停顿」拉平掩盖吐字差异；
+    # 句级 srate（audio_polish 写入）才是听感快慢。优先 srate，缺则退 rate。
     rate_band = float(q.get("rate_band", 0.12))
     min_sp = float(q.get("rate_min_speech_sec", 8.0))
     rates = {}
     for k, tp in tts_pages_all.items():
-        r = tp.get("rate")
         sp = tp.get("speech_span") or [0, 0]
-        if r and sp[1] - sp[0] >= min_sp and int(k) >= 1:
-            rates[int(k)] = r
+        if sp[1] - sp[0] < min_sp or int(k) < 1:
+            continue
+        # P8：自行从 sent_texts/sent_span 现算句级语速——不消费 audio_polish
+        # 写入的派生指标（polish 没跑的目录会静默退回被停顿掩盖的页级口径）
+        st, ss = tp.get("sent_texts") or [], tp.get("sent_span") or []
+        if st and ss:
+            n = sum(len(re.sub(r"[，。；：、！？,.!?;:]", "", x)) for x in st)
+            d = sum(b - a for _, (a, b) in zip(st, ss) if b > a)
+            rates[int(k)] = round(n / d, 3) if d > 0.5 else tp["rate"]
+        else:
+            rates[int(k)] = tp.get("rate")
     if len(rates) >= 3:
         vals = sorted(rates.values())
         med = vals[len(vals) // 2]
         out = [no for no, r in rates.items() if abs(r / med - 1) > rate_band]
         if out:
-            fail("语速不均衡：第 %s 页偏离中位 %.2f 字/s 超 ±%.0f%%（%s）——"
+            fail("语速不均衡：第 %s 页句级语速偏离中位 %.2f 字/s 超 ±%.0f%%（%s）——"
                  "跑 audio_polish.py 均衡后重建时间轴"
                  % (",".join(map(str, out)), med, rate_band * 100,
                     "、".join("%.2f" % rates[n] for n in out)))
         else:
-            ok("语速一致：%d 页对中位 %.2f 字/s 偏差 ≤±%.0f%%"
+            ok("语速一致：%d 页句级语速对中位 %.2f 字/s 偏差 ≤±%.0f%%"
                % (len(rates), med, rate_band * 100))
     else:
         warn("有语速数据的页不足 3 页，语速门禁跳过")
@@ -563,6 +736,8 @@ def main():
 
     mfccs = {int(k): tp.get("mfcc") for k, tp in tts_pages_all.items()
              if tp.get("mfcc") and int(k) >= 1}
+    if 0 < len(mfccs) < 3:
+        warn("音色一致：有 MFCC 数据的页不足 3 页（%d）——门禁未生效" % len(mfccs))
     if len(mfccs) >= 3:
         import math
         def _cos(a, b):
@@ -582,6 +757,115 @@ def main():
             ok("音色一致：%d 页谱向量与中位相似度 ≥%.3f"
                % (len(mfccs), float(q.get("timbre_min_cos", 0.965))))
 
+    # ---- 语调（韵律）一致：逐页 F0 中位/起伏对全片中位 ----
+    # MFCC 是频谱包络（对音色敏感、对语调 contour 不敏感）；F0 才能量化
+    # 「这页听起来低沉/平淡、那页高亢/起伏」的页间语调漂移。
+    def _f0_stats(path):
+        import wave as _w
+        try:
+            if path.lower().endswith((".mp3", ".m4a", ".ogg")):
+                # edge 兜底路径的压缩音频：wave 读不了，转 PCM 再分析
+                import tempfile, subprocess as _sp
+                import imageio_ffmpeg as _iff
+                fd, tmp = tempfile.mkstemp(suffix=".wav"); os.close(fd)
+                _sp.run([_iff.get_ffmpeg_exe(), "-y", "-i", path, "-c:a",
+                         "pcm_s16le", tmp], capture_output=True)
+                path = tmp
+            w = _w.open(path); sr = w.getframerate(); n = w.getnframes()
+            x = np.frombuffer(w.readframes(n), dtype=np.int16).astype(np.float32)
+            w.close()
+        except Exception:
+            return None
+        hop_n, win_n = int(sr * 0.16), int(sr * 0.04)
+        f0s = []
+        for i in range(0, len(x) - win_n, hop_n):
+            seg = x[i:i + win_n] * np.hanning(win_n)
+            if float(np.sqrt((seg ** 2).mean())) < 300:
+                continue
+            ac = np.correlate(seg, seg, 'full')[win_n - 1:]
+            lo, hi = int(sr / 400), int(sr / 70)
+            if hi >= len(ac):
+                continue
+            pk = lo + int(np.argmax(ac[lo:hi]))
+            if ac[pk] > 0.35 * ac[0]:
+                f0s.append(sr / pk)
+        if len(f0s) < 12:
+            return None
+        a = np.array(f0s)
+        return float(np.median(a)), float(np.percentile(a, 90) - np.percentile(a, 10))
+
+    f0_rows = {}
+    for k, tp in tts_pages_all.items():
+        no = int(k)
+        if no < 1 or not tp.get("audio"):
+            continue
+        ap = os.path.join(work, "audio", os.path.basename(tp["audio"]))
+        if os.path.exists(ap):
+            st = _f0_stats(ap)
+            if st:
+                f0_rows[no] = st
+    if len(f0_rows) < 5 and tts_pages_all:
+        warn("语调一致：可分析页不足 5 页（%d 页，压缩格式/静音页跳过）——"
+             "F0 门禁未生效" % len(f0_rows))
+    if len(f0_rows) >= 5:
+        f0_dev_max = float(q.get("f0_dev_max", 0.08))
+        rng_dev_max = float(q.get("f0_range_dev_max", 0.25))
+        med_f0 = float(np.median([v[0] for v in f0_rows.values()]))
+        med_rng = float(np.median([v[1] for v in f0_rows.values()]))
+        f0_bad = {}
+        for no, (f0, rng) in sorted(f0_rows.items()):
+            d = f0 / med_f0 - 1.0
+            dr = rng / med_rng - 1.0 if med_rng else 0.0
+            if abs(d) > f0_dev_max or abs(dr) > rng_dev_max:
+                f0_bad[no] = (d, dr)
+        if f0_bad:
+            fail("语调一致：第 %s 页 F0/起伏偏离全片中位（%s）——语速 atempo "
+                 "治不了语调，用统一 seed 重合成该页（文献/结尾页尤甚）"
+                 % (",".join(map(str, sorted(f0_bad))),
+                    "、".join("p%d F0%+.0f%% 起伏%+.0f%%" % (n, d * 100, dr * 100)
+                              for n, (d, dr) in sorted(f0_bad.items()))))
+        else:
+            ok("语调一致：%d 页 F0 中位 %.0fHz、起伏对中位偏差 ≤%.0f%%/%.0f%%"
+               % (len(f0_rows), med_f0, f0_dev_max * 100, rng_dev_max * 100))
+
+
+    def _norm_anon(s):
+        import unicodedata
+        s = unicodedata.normalize("NFKC", s or "")
+        s = re.sub(r"\s+", "", s)
+        # 繁体高频：繁转简映射（覆盖机构相关字）
+        _T2S = str.maketrans("中國科學院大學研究所員匯報師範交通航空航天郵電", "中国科学院大学研究所员汇报师范交通航空航天邮电")
+        return s.translate(_T2S)
+
+    # ---- P2：人工环节产物化——A/B 定稿与试听判定是门禁不是建议 ----
+    pron_p = os.path.join(work, "pron.json")
+    if os.path.exists(pron_p):
+        ptable = json.load(open(pron_p))
+        # 拼读类条目：替换值为 ≥4 字纯汉字（含间隔号）——等重拼读丢重音风险
+        spelled = {k: v for k, v in ptable.items()
+                   if re.fullmatch(r"[\u4e00-\u9fff·]{4,}", str(v))}
+        dec_p = os.path.join(work, "pron_ab", "decisions.json")
+        decs = json.load(open(dec_p)) if os.path.exists(dec_p) else {}
+        missing = [k for k in spelled if k not in decs]
+        if missing:
+            fail("拼读类正音条目 %s 缺 A/B 定稿记录（pron_ab/decisions.json）——"
+                 "汉字等重拼读必须人耳 A/B 定稿后使用" % missing[:5])
+        else:
+            ok("正音 A/B 定稿：%d 条拼读条目均有 decisions.json 记录" % len(spelled))
+    lr_p = os.path.join(work, "listen_review.json")
+    samples = [f for f in os.listdir(work) if f.startswith("voice_sample")]
+    if samples and not os.path.exists(lr_p):
+        warn("试听样本 %d 个但缺 listen_review.json——人耳试听判定未产物化" % len(samples))
+    elif os.path.exists(lr_p):
+        lr = json.load(open(lr_p))
+        bad_l = [s for s in lr.get("samples", [])
+                 if s.get("verdict") not in ("pass", "ok")]
+        if bad_l:
+            fail("人耳试听存在未通过项（%s）——listen_review.json" % bad_l[:3])
+        else:
+            ok("人耳试听：%d 个样本判定通过（listen_review.json）"
+               % len(lr.get("samples", [])))
+
     # ---- 全片身份清零：字幕 + 页面文本 + 封面文案都不得出现单位/汇报人字样 ----
     IDENTITY_HARD = re.compile(
         r"汇报人|Presenter[:：]|中国科学院|中科院|ISCAS|软件研究所", re.IGNORECASE)
@@ -592,23 +876,23 @@ def main():
     for s in srt:
         if re.search(r"https?://|arxiv\.org|doi\.org|www\.", s["text"]):
             fail("字幕念了网址：「%s」——网址只放页面" % s["text"])
-        m = IDENTITY_HARD.search(s["text"])
+        m = IDENTITY_HARD.search(_norm_anon(s["text"]))
         if m:
             fail("字幕出现身份字样「%s」——全片匿名，改旁白后重跑该页" % m.group(0))
             id_bad += 1
     for pi, p in enumerate(content["pages"], 1):
-        m = IDENTITY_HARD.search(json.dumps(p, ensure_ascii=False))
+        m = IDENTITY_HARD.search(_norm_anon(json.dumps(p, ensure_ascii=False)))
         if m:
             fail("第%d页页面文本残留身份字样「%s」（含封面汇报人/单位槽）"
                  % (pi, m.group(0)))
             id_bad += 1
         blob = json.dumps(p, ensure_ascii=False)
-        if p.get("kind") != "refs" and IDENTITY_SOFT.search(blob):
+        if p.get("kind") != "refs" and IDENTITY_SOFT.search(_norm_anon(blob)):
             warn("第%d页疑似单位字样——审核确认是讲他人工作还是身份信息" % pi)
     cover_json_p = os.path.join(work, "cover", "cover_meta.json")
     if os.path.exists(cover_json_p):
         blob = open(cover_json_p, encoding="utf-8").read()
-        m = IDENTITY_HARD.search(blob)
+        m = IDENTITY_HARD.search(_norm_anon(blob))
         if m:
             fail("封面文案出现身份字样「%s」——source 只写会议/期刊+年份" % m.group(0))
             id_bad += 1

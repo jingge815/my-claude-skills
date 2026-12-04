@@ -46,6 +46,24 @@ TAB_CAP_RE = re.compile(r"^表\s*\d+")
 # 题注在 md 里用 <p align="center">…</p> 居中；转 docx 前剥离（docx 用段落对齐实现居中）
 ALIGN_TAG_RE = re.compile(r"^<p\s+align=[\"']?center[\"']?>\s*(.*?)\s*</p>$", re.IGNORECASE)
 
+# 中文与英文单词之间的空格剥离：只删「汉字/中文标点 ↔ 英文字母」边界的空格，
+# 英文单词之间的空格、数字相关空格（图 1、3 张量、80 万）一律不动。
+_CJK_CLS = (r"一-鿿㐀-䶿、。，；：！？"
+             r"“”‘’（）《》【】")
+_CJK_SP_EN = re.compile(rf"(?<=[{_CJK_CLS}])[ \t]+(?=[A-Za-z(\[])")
+_EN_SP_CJK = re.compile(rf"(?<=[A-Za-z)\]%])[ \t]+(?=[{_CJK_CLS}])")
+# 行内标记（**加粗**、`代码`）夹在中英边界之间时，标记两侧的空格同样剥离；
+# 英文之间的空格（word **bold**）不受影响。
+_MD_EDGE = re.compile(
+    rf"(?<=[{_CJK_CLS}])[ \t]+(?=[*_`]+\S)"           # 中文 空格 行内标记
+    rf"|(?<=[*_`])[ \t]+(?=[{_CJK_CLS}])"              # 标记 空格 中文
+    rf"|(?<=[A-Za-z)\]%])[ \t]+(?=[*_`]+[{_CJK_CLS}])"  # 英文 空格 标记+中文
+)
+
+
+def tight_ws(text):
+    return _MD_EDGE.sub("", _EN_SP_CJK.sub("", _CJK_SP_EN.sub("", text)))
+
 
 def die(msg: str):
     print(f"[docx] 错误: {msg}", file=sys.stderr)
@@ -70,7 +88,8 @@ def set_font(run, size, *, ea=BODY_EA, latin=BODY_LATIN, bold=False, color=None)
 
 
 def add_rich(p, text, size, *, bold=False, color=None, ea=BODY_EA, latin=BODY_LATIN):
-    """渲染含 **加粗** 的行内文本。"""
+    """渲染含 **加粗** 的行内文本，并剥离中英文字间空格（先剥后分段，防止标记切断边界）。"""
+    text = tight_ws(text)
     pos = 0
     for m in BOLD_RE.finditer(text):
         if m.start() > pos:
@@ -113,8 +132,13 @@ def add_caption(doc, text):
 def add_image(doc, path: Path):
     if not path.exists():
         die(f"图片不存在: {path}")
-    with Image.open(path) as im:
-        w_px, h_px = im.size
+    if path.suffix.lower() not in (".png", ".jpg", ".jpeg"):
+        die(f"图片格式 {path.suffix} 不受支持（仅 png/jpg/jpeg），请转换后重试: {path}")
+    try:
+        with Image.open(path) as im:
+            w_px, h_px = im.size
+    except Exception as e:
+        die(f"图片无法解析（怀疑损坏或 SVG/位图变体），请重导出 PNG: {path} ({e})")
     w_cm = TEXT_WIDTH_CM
     h_cm = w_cm * h_px / w_px
     if h_cm > MAX_IMG_H_CM:          # 过长的图按高度上限缩放
@@ -129,6 +153,12 @@ def add_image(doc, path: Path):
     p.paragraph_format.space_before = Pt(6)
     p.add_run().add_picture(str(path), width=Cm(w_cm), height=Cm(h_cm))
     p.paragraph_format.space_after = Pt(2)
+    try:                             # 补 wp:inline 必需属性（缺 dist* 部分 Word/WPS 不渲染图）
+        el = doc.inline_shapes[-1]._inline
+        for k in ("distT", "distB", "distL", "distR"):
+            el.set(k, "0")
+    except Exception:
+        pass
 
 
 def add_table(doc, rows):
@@ -255,7 +285,17 @@ def build(md_path: Path, out: Path):
 
     out = out or md_path.with_suffix(".docx")
     doc.save(out)
-    print(f"[docx] 完成: {out}（插图 {n_img} 张，表格 {n_tab} 个）")
+    # 构建后自检：图数一致、无零尺寸图、无中英文字间空格残留，任一不过即失败（防静默缺图）
+    chk = Document(str(out))
+    if len(chk.inline_shapes) != n_img:
+        die(f"docx 内嵌图片 {len(chk.inline_shapes)} != md 插图 {n_img}，存在静默丢图")
+    for shp in chk.inline_shapes:
+        if not shp.width or not shp.height or shp.width <= 0 or shp.height <= 0:
+            die("存在零宽/零高图片（Word 中不可见），请检查图片文件")
+    for p in chk.paragraphs:
+        if _CJK_SP_EN.search(p.text) or _EN_SP_CJK.search(p.text):
+            die(f"中英文字间空格未剥离: {p.text[:24]}")
+    print(f"[docx] 完成: {out}（插图 {n_img} 张，表格 {n_tab} 个，自检通过）")
 
 
 def main():

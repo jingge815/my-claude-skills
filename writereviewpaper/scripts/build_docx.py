@@ -12,7 +12,9 @@ md 是单一事实源，docx 由本脚本从 md 生成，禁止两边各改一�
 md → docx 映射：
   首个 `# ` 行            文档主标题（黑体 16pt 加粗居中）
   `## `/`### `/`#### `    一/二/三级标题（黑体 14/12/10.5pt 加粗；编号原样保留）
-  `![](path)`             居中插图（宽按版心 ≤16cm 等比缩放；行距自动，防止图被压成缝）
+  `![](path)`             居中插图（宽按版心 ≤16cm 等比缩放；行距自动，防止图被压成缝）；
+                          缺图、非 png/jpg、解析失败一律构建失败（退出 2），不降级跳过——
+                          跳过会让 docx 静默少图，问题拖到交付后才暴露
   紧随图的 `图N …` 行     图题（宋体 9pt 加粗居中）
   表格前 `表N …` 行       表题（宋体 9pt 加粗居中，表题在表上）
   `| … |` 行块            三线风格表格（首行加粗表头，Table Grid）
@@ -20,9 +22,12 @@ md → docx 映射：
   其余正文段              宋体五号（中文）/Times New Roman（西文），首行缩进 2 字符，1.5 倍行距；
                           段首全角空格由缩进呈现（构建时剥除，不重复缩进）
   `**…**`                 加粗；行内 `…` 去标记
+  全部文本                构建时剥离「汉字/中文标点 ↔ 英文字母」边界的空格（英文单词间空格与
+                          数字相关空格不动），docx 中不出现中英文字粘连空格
 
 --check 自检项（任一失败退出 1）：主标题存在；内嵌图片数 = md 图片数；表格数 = md 表格数；
-  段落数 ≥ md 非空行数的 90%；正文段首行缩进 > 0（抽查前 5 段）；图题/表题段居中；图片宽 ≤16cm。
+  段落数 ≥ md 非空行数的 90%；正文段首行缩进 > 0（抽查前 5 段）；图题/表题段居中；图片宽 ≤16cm；
+  无零宽/零高图片；无中英文字间空格残留。
 --bib 导出（启发式 GB/T 7714 → BibTeX，key 为 refN）：每条前附原文注释行，投稿前人工核对；
   题名/作者按 ". " 切分，[J]/[C]/[M]/[D]/[EB/OL] 映射 article/inproceedings/book/phdthesis/misc，
   卷(期):页码与年份尽力识别，识别不了的字段留空不编造。
@@ -43,10 +48,30 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
 CN_BODY, CN_HEAD, EN_FONT = "宋体", "黑体", "Times New Roman"
-CAPTION_RE = re.compile(r"^(图|表)\s*\d+\s+\S")
+CAPTION_RE = re.compile(r"^(图|表|Fig\.?|Table)\s*\d+\s+\S", re.I)
 IMG_RE = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
 REF_HEAD_RE = re.compile(r"^#{1,6}\s*(参考文献|references|bibliography)\s*$", re.I)
 REF_ITEM_RE = re.compile(r"^\s*[\[［]\d+[\]］]")
+
+# 中文与英文单词之间的空格剥离（用户要求）：只删「汉字/中文标点 ↔ 英文字母」边界的空格，
+# 英文单词之间的空格、数字相关空格（图 1、3 张量、80 万）一律不动，结构性间隔不受影响。
+_CJK_CLS = (r"一-鿿㐀-䶿、。，；：！？"
+             r"“”‘’（）《》【】")
+_CJK_SP_EN = re.compile(rf"(?<=[{_CJK_CLS}])[ \t]+(?=[A-Za-z(\[])")
+_EN_SP_CJK = re.compile(rf"(?<=[A-Za-z)\]%])[ \t]+(?=[{_CJK_CLS}])")
+IMG_EXT_OK = {".png", ".jpg", ".jpeg"}
+
+# 行内标记（**加粗**、`代码`）夹在中英边界之间时，标记两侧的空格同样剥离；
+# 英文之间的空格（word **bold**）不受影响。
+_MD_EDGE = re.compile(
+    rf"(?<=[{_CJK_CLS}])[ \t]+(?=[*_`]+\S)"          # 中文 空格 行内标记
+    rf"|(?<=[*_`])[ \t]+(?=[{_CJK_CLS}])"               # 标记 空格 中文
+    rf"|(?<=[A-Za-z)\]%])[ \t]+(?=[*_`]+[{_CJK_CLS}])"  # 英文 空格 标记+中文
+)
+
+
+def tight_ws(text: str) -> str:
+    return _MD_EDGE.sub("", _EN_SP_CJK.sub("", _CJK_SP_EN.sub("", text)))
 
 
 def set_run_font(run, cn=CN_BODY, size=10.5, bold=False, en=EN_FONT):
@@ -62,7 +87,8 @@ def set_run_font(run, cn=CN_BODY, size=10.5, bold=False, en=EN_FONT):
 
 
 def add_rich_text(p, text, cn=CN_BODY, size=10.5, base_bold=False):
-    """处理 **加粗** 行内标记。"""
+    """处理 **加粗** 行内标记；进入分段前先整体剥离中英文字间空格（防止标记切断边界漏剥）。"""
+    text = tight_ws(text)
     for seg in re.split(r"(\*\*[^*]+\*\*)", text):
         if not seg:
             continue
@@ -117,13 +143,26 @@ def add_image(doc, path, base_dir):
     pf.line_spacing_rule = WD_LINE_SPACING.SINGLE     # 自动行距，防图压成缝
     run = p.add_run()
     full = path if os.path.isabs(path) else os.path.join(base_dir, path)
+    # 缺图/坏图一律构建失败（不降级跳过）：跳过会让 docx 静默少图，问题拖到交付后才暴露
     if not os.path.exists(full):
-        print(f"[docx] WARN 图片不存在，跳过：{full}", file=sys.stderr)
-        return p
+        raise RuntimeError(f"图片不存在，docx 会缺图，请先修复 md 图片路径或补图：{full}")
+    ext = os.path.splitext(full)[1].lower()
+    if ext not in IMG_EXT_OK:
+        raise RuntimeError(f"图片格式 {ext} 不受支持（仅 {'/'.join(sorted(IMG_EXT_OK))}），"
+                           f"请转换后重试：{full}")
     from PIL import Image as PILImage
-    with PILImage.open(full) as im:
-        w_px, h_px = im.size
+    try:
+        with PILImage.open(full) as im:
+            w_px, h_px = im.size
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError(f"图片无法解析（怀疑损坏或 SVG/位图变体），请重导出 PNG：{full}（{e}）")
     run.add_picture(full, width=Cm(15))               # 版心内，等比
+    try:                                              # 补 wp:inline 必需属性（缺 dist* 部分 Word/WPS 不渲染图）
+        el = doc.inline_shapes[-1]._inline
+        for k in ("distT", "distB", "distL", "distR"):
+            el.set(k, "0")
+    except Exception:
+        pass
     return p
 
 
@@ -146,7 +185,9 @@ def add_table(doc, rows):
 
 
 def build(md_path: str, out_path: str) -> None:
-    lines = open(md_path, encoding="utf-8").read().splitlines()
+    raw = open(md_path, encoding="utf-8").read()
+    raw = re.sub(r"<!--.*?-->", "", raw, flags=re.S)   # 剥离 HTML 注释（图规格等），防泄漏进正文
+    lines = raw.splitlines()
     base = os.path.dirname(os.path.abspath(md_path))
     doc = Document()
     for s in doc.sections:
@@ -204,7 +245,8 @@ def build(md_path: str, out_path: str) -> None:
                 doc.add_paragraph().paragraph_format.space_after = Pt(0)
             continue
         if in_refs and REF_ITEM_RE.match(s):
-            add_body_para(doc, s, indent=False, size=9, line15=False, hang=True)
+            p = add_body_para(doc, s, indent=False, size=9, line15=False, hang=True)
+            p.paragraph_format.space_after = Pt(4)    # 条目间空一行效果（对应 md 两回车规范）
             i += 1
             continue
         if CAPTION_RE.match(s):                        # 孤立表题（表格前一行）
@@ -269,6 +311,18 @@ def check(docx_path: str, md_path: str) -> int:
     for shp in doc.inline_shapes:
         if shp.width > Cm(16):
             fails.append(f"图片超出版心：{shp.width.cm:.1f}cm")
+            break
+    for shp in doc.inline_shapes:                      # 零尺寸图在 Word 里不可见
+        if not shp.width or not shp.height or shp.width <= 0 or shp.height <= 0:
+            fails.append("存在零宽/零高图片（Word 中不可见），请检查图片文件")
+            break
+    for p in doc.paragraphs:                           # 中英文字间空格残留（构建时应已剥离）
+        if _CJK_SP_EN.search(p.text) or _EN_SP_CJK.search(p.text):
+            fails.append(f"中英文字间空格未剥离：{p.text[:24]}")
+            break
+    for p in doc.paragraphs:                          # 注释/规格文字泄漏检测
+        if any(k in p.text for k in ("<!--", "-->", "画什么", "术语来源", "引出句")):
+            fails.append(f"正文泄漏注释/规格文字：{p.text[:24]}")
             break
     if fails:
         for f in fails:

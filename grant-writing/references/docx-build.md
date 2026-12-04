@@ -32,6 +32,8 @@ $PY $S/verify_docx.py  <grant目录>/05-申请书.docx <grant目录>/05-申请�
 ## 实测踩过的坑（逐条执行）
 
 - **图片段落必须自动行距。** Word 对 `lineRule="exact"`（固定值行距）段落里的内嵌图片只显示一个行高，图会「消失」成一条细缝——这是图无法显示的最常见根因。插图前把该段 `w:spacing` 改为 `lineRule="auto"` 并去掉 `w:line`。`verify_docx.py` V03 断言。
+- **wp:inline 补 dist 属性。** python-docx 生成的内联图缺 `distT/B/L/R`，部分 Word/WPS 不渲染；构建器插图后统一补 0。缺图、非 png/jpg、PIL 解析失败一律构建失败（不降级跳过），构建后还会重新打开 docx 核对图数与零尺寸图，防静默丢图。
+- **中英文字间空格构建时剥离。** 全部文本进 docx 前过 `tight_ws`：只删「汉字/中文标点 ↔ 英文字母」边界的空格（含 `**加粗**`/`` `代码` `` 标记夹层），英文单词之间与数字相关空格（图 1、80 万）不动，代码块不受影响；`verify_docx.py` 的 `norm()` 比对前去掉全部空白，两者天然兼容。
 - **图片宽度不超过版心。** 版心宽度 = `pgSz − pgMar`（twips，1 twip = 635 EMU，1 cm = 360000 EMU），按版心宽度等比缩放，不按原图像素写死；高度上限 22 cm；像素宽 <700 的图不放大到超过自然尺寸。V04 断言。
 - **pPr 子元素顺序。** OOXML schema 规定顺序（keep … spacing, ind, … jc, … rPr, sectPr）；`w:jc` 必须位于 `w:rPr` 之前，`w:spacing` 在 `w:ind` 之前。手工插 `w:ind`/`w:spacing` 时用脚本的 `ppr_insert()` 按 schema 顺序插入。Word 多半容忍乱序，但不要赌。V10 断言。
 - **模板部件不动。** 以模板为底稿，只改需改的部件。

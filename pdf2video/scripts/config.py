@@ -162,3 +162,12 @@ def load_font(path, size):
                 break
         _FONT_INDEX_CACHE[path] = idx
     return ImageFont.truetype(path, size, index=_FONT_INDEX_CACHE[path])
+
+
+def atomic_dump(obj, path, **kw):
+    """json 原子写：tmp + os.replace。kill 在 dump 中途不会留下损坏文件。"""
+    import json as _j, os as _o
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        _j.dump(obj, f, **kw)
+    _o.replace(tmp, path)

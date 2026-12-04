@@ -91,6 +91,9 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
     cur_fence_buf: list[str] = []
 
     ref_start = None
+    refs_lines: list[tuple[int, str]] = []
+    in_abstract = False
+    abstract_lines: list[tuple[int, str]] = []
     for idx, raw in enumerate(lines, 1):
         line = raw.rstrip("\n")
         if in_fence:
@@ -105,6 +108,13 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
         if re.match(r"^#{1,6}\s*(参考文献|references|bibliography)\s*$", line, re.I):
             ref_start = idx
             continue
+        if re.match(r"^#{1,6}\s*摘要\s*$", line):
+            in_abstract = True
+            continue
+        if in_abstract and re.match(r"^#{1,6}\s", line):
+            in_abstract = False
+        if in_abstract:
+            abstract_lines.append((idx, line))
         if ref_start is None:
             body.append((idx, line))
 
@@ -126,7 +136,7 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
     # ---- 图片、图题、先文后图、分辨率
     img_re = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
     fig_ids: list[tuple[int, int]] = []          # (行号, 图号)
-    caption_re = re.compile(r"^图\s*(\d+)\s+\S")
+    caption_re = re.compile(r"^(?:图|Fig\.?)\s*(\d+)\s+\S", re.I)
     captions: dict[int, int] = {}                # 图号 -> 行号
     for ln, line in body:
         for m in img_re.finditer(line):
@@ -353,6 +363,148 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
     if spaced and unspaced:
         f.add("F16", "W", 1, f"「图 N/表 N」带空格 {spaced} 处与不带空格 {unspaced} 处混用，请统一")
 
+    # ---- F17 标题样式（名词短语化：禁冒号/括号/箭头/数字词/直角引号）
+    heading_bad = re.compile(r"[：:（()）「」→↔←]")
+    num_word = re.compile(r"(一|二|两|三|四|五|六|七|八|九|十|\d+)\s*(类|种|条|个|方面|步)")
+    hcount = 0
+    titles: list[str] = []
+    for ln, line in body:
+        if not line.startswith("#"):
+            continue
+        title = line.lstrip("#").strip()
+        titles.append(title)
+        if re.match(r"^#{1,2}\s*\d+", line) and not re.match(r"^#{3,}", line):
+            hcount += 1
+        if heading_bad.search(title):
+            f.add("F17", "E", ln, "标题禁用冒号/括号/箭头/直角引号（应为名词短语）", title[:36])
+        elif num_word.search(title):
+            f.add("F17", "E", ln, "标题禁出现数字词（如两条/5 种）", title[:36])
+    chap_titles = [t for t in titles if re.match(r"^\d+\s", t)]
+    if len(chap_titles) > 7:
+        f.add("F26", "W", 1, f"一级章 {len(chap_titles)} 个超过 7 章上限，需合并")
+    outlook = [t for t in chap_titles if "展望" in t]
+    concl = [t for t in chap_titles if ("结论" in t or "总结" in t)]
+    merged = [t for t in chap_titles if "展望" in t and ("结论" in t or "总结" in t)]
+    if merged:
+        f.add("F27", "E", 1, f"「{merged[0][:20]}」展望与结论须分立两章（展望单独成章）")
+    elif not outlook:
+        f.add("F27", "W", 1, "未见独立的展望章（倒数第 2 章应为展望、末章为结论）")
+
+    # ---- F18 参考文献条目间空行（两个回车）
+    miss_blank = first_ref_ln = 0
+    if ref_start:
+        item_re = re.compile(r"^\s*[\[［]\d+[\]］]")
+        prev_item_ln = None
+        for idx in range(ref_start + 1, len(lines) + 1):
+            if item_re.match(lines[idx - 1]):
+                if not first_ref_ln:
+                    first_ref_ln = idx
+                if prev_item_ln == idx - 1:
+                    miss_blank += 1
+                prev_item_ln = idx
+    if miss_blank:
+        f.add("F18", "E", first_ref_ln, f"参考文献 {miss_blank} 处条目间缺空行（每条之间须空一行）")
+
+    # ---- F19 注释/图规格残留（嵌入后须删；中期跑用 --allow F19）
+    residue = [ln for ln, line in body
+               if ("<!--" in line and "-->" not in line)
+               or re.search(r"画什么|术语来源|引出句|类型：", line)]
+    if residue:
+        f.add("F19", "E", residue[0], f"正文残留 HTML 注释/图规格文字 {len(residue)} 行（图嵌入后须删除，spec 存 figs/）")
+
+    # ---- F20 摘要禁词（库级统计与附录宣称不入摘要）
+    for ln, line in abstract_lines:
+        if re.search(r"入库|附录|条开放争议|整理.*篇", line):
+            f.add("F20", "E", ln, "摘要禁入库级统计/附录/争议条数宣称（移引言综述方法段）", line[:36])
+
+    # ---- F21 直角引号与破折号
+    corner = sum(1 for _, line in body if "「" in line or "」" in line)
+    if corner:
+        f.add("F21", "E", 1, f"正文出现直角引号「」{corner} 行（改用引号或书名号）")
+    dash = full_text.count("——")
+    if dash:
+        f.add("F21", "W", 1, f"破折号——×{dash}（AI 味重灾区，改逗号或冒号后说明；全文宜 ≤3）")
+
+    # ---- F22 AI 味词扫描
+    ai_words = ("口径", "画像", "不如追问", "值得一提", "缺口", "通常在")  # 一侧/X 侧 由下方正则覆盖，避免双报
+    ai_patterns = (re.compile(r"([一-鿿])侧(?!面|重|点|翼)"),  # 泛化「X 侧」：编译器侧/交叉侧/硬件侧…
+                   re.compile(r"面[①②③④⑤⑥⑦⑧⑨⑩]"))        # 「失效面②」式自造编号
+    hits: list[tuple[int, str, str]] = []
+    for ln, line in body:
+        stripped = strip_inline_code(line)
+        for w in ai_words:
+            if w in stripped:
+                hits.append((ln, w, line[:30]))
+        for pat in ai_patterns:
+            for m in pat.finditer(stripped):
+                if m.groups() and m.group(1) in ("单", "双"):
+                    continue        # 单侧/双侧 为统计学术语，放行
+                hits.append((ln, m.group(0), line[:30]))
+                break
+    if hits:
+        shown = "、".join(f"L{ln}「{w}」" for ln, w, _ in hits[:8])
+        f.add("F22", "W", 1, f"AI 味词 {len(hits)} 处（改学术表述：在 X 方面/判据/视角等）：{shown}")
+
+    # ---- F23 括号与冒号密度
+    han_total = len(re.findall(r"[一-鿿]", full_text))
+    if han_total > 2000:
+        paren = full_text.count("（")
+        colon = full_text.count("：")
+        if paren / han_total * 1000 > 6:
+            f.add("F23", "W", 1, f"全角括号 {paren} 处（{paren / han_total * 1000:.1f}/千字）超 6/千字——解释性内容改逗号后置")
+        if colon / han_total * 1000 > 4:
+            f.add("F23", "W", 1, f"冒号 {colon} 处（{colon / han_total * 1000:.1f}/千字）超 4/千字——列举定义外少用")
+
+    # ---- F24 引用句式占比（默认句末 [n]，文献[n] 仅里程碑强调）
+    total_cites = len(re.findall(r"\[\d+", full_text))
+    wenxian = len(re.findall(r"文献\[\d+\]", full_text))
+    if total_cites > 20 and wenxian / total_cites > 0.10:
+        f.add("F24", "W", 1, f"「文献[n]」句式 {wenxian}/{total_cites} 占比 {wenxian / total_cites:.0%} 超 10%——论据织入句子、句末标 [n]")
+    if "转引自" in full_text:
+        f.add("F25", "E", 1, "禁用「转引自[n]」——直接引库内原文并标 [n]")
+
+    # ---- F28 摘要字数硬上限（用户口径 350）
+    abstract_han = sum(len(re.findall(r"[一-鿿]", t)) for _, t in abstract_lines)
+    if abstract_han > 350:
+        f.add("F28", "E", 1, f"摘要 {abstract_han} 汉字超过 350 上限（范文基线 285~596，本规范取 350）")
+
+    # ---- F29 全文字数硬上限
+    if han_total > 25000:
+        f.add("F29", "E", 1, f"全文 {han_total} 汉字超过 25000 上限（docx 约 30 页对应约束）")
+
+    # ---- F30 倒数第 2 章固定题目「未来与展望」
+    if len(chap_titles) >= 2:
+        sec_last = re.sub(r"^\d+\s*", "", chap_titles[-2]).strip()
+        if "展望" in sec_last and sec_last != "未来与展望":
+            f.add("F30", "E", 1, f"倒数第 2 章题目须为「未来与展望」（现为「{chap_titles[-2][:20]}」）")
+
+    # ---- F31 结论章段数 ≤2
+    if chap_titles:
+        concl_han = 0
+        concl_paras = 0
+        in_concl = False
+        for ln, line in body:
+            if line.startswith("#"):
+                t = line.lstrip("#").strip()
+                in_concl = bool(re.match(r"^\d+\s*", t)) and ("结论" in t or "总结" in t or "结束语" in t) \
+                    and t == chap_titles[-1]
+                continue
+            if in_concl:
+                st = line.strip()
+                if st and not st.startswith(("!", "|", "图", "表", "Fig", "Table")):
+                    concl_paras += 1
+                    concl_han += len(re.findall(r"[一-鿿]", st))
+        if concl_paras > 2:
+            f.add("F31", "E", 1, f"结论章 {concl_paras} 段超过 2 段上限（固定 1~2 段，纯回顾型 385~600 字）")
+
+    # ---- W28 标题慎用与/和
+    conj = [(ln, line.lstrip("#").strip()) for ln, line in body
+            if line.startswith("#") and ("与" in line or "和" in line)]
+    if conj:
+        shown = "、".join(t[:16] for _, t in conj[:5])
+        f.add("W28", "W", 1,
+              f"标题含「与/和」{len(conj)} 处（并列两侧须同类同级，否则拆分或改写）：{shown}")
+
     return f
 
 
@@ -437,7 +589,7 @@ def main() -> int:
         print(f"[check] {item['level'][:1]}{item['check'][1:]} L{item['line']}: {item['message']}"
               + (f" | {item['evidence']}" if item["evidence"] and not args.quiet else ""))
     err, warn = f.errors(allow), f.warns()
-    print(f"[check] 结果: 错误 {err} / 警告 {warn} / 检查项 16"
+    print(f"[check] 结果: 错误 {err} / 警告 {warn} / 检查项 30"
           + (f"（豁免：{','.join(sorted(allow))}）" if allow else ""))
     if args.json:
         with open(args.json, "w", encoding="utf-8") as fh:

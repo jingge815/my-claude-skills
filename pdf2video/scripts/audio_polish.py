@@ -82,11 +82,24 @@ def main():
         raise SystemExit("tts.json 没有语速数据（先跑 align_words.py）")
 
     # ---- 语速均衡（时间缩放） ----
-    med = median([p["rate"] for p in pages.values()
+    # 双口径：rate=页级（含句间停顿），srate=句级（去停顿的吐字速度）。
+    # 页级口径会被停顿量拉平——快页停顿多、慢页停顿少时偏差互相抵消，
+    # 实测吐字快 10-15% 的页在页级口径下漏检；均衡以句级为准。
+    def _srate(p):
+        st, ss = p.get("sent_texts") or [], p.get("sent_span") or []
+        if not st or not ss:
+            return p["rate"]
+        n = sum(len(re.sub(r"[，。；：、！？,.!?;:]", "", t)) for t in st)
+        d = sum(b - a for _, (a, b) in zip(st, ss) if b > a)
+        return n / d if d > 0.5 else p["rate"]
+
+    for p in pages.values():
+        p["srate"] = round(_srate(p), 3)
+    med = median([p["srate"] for p in pages.values()
                   if (p.get("speech_span") or [0, 0])[1]
                   - (p.get("speech_span") or [0, 0])[0] >= min_speech] or
-                 [p["rate"] for p in pages.values()])
-    print("[语速] 全片中位 %.2f 字/s（阈值 ±%.0f%%，atempo 限 ±%.0f%%）"
+                 [p["srate"] for p in pages.values()])
+    print("[语速] 句级口径全片中位 %.2f 字/s（阈值 ±%.0f%%，atempo 限 ±%.0f%%）"
           % (med, trigger * 100, atempo_max * 100))
     raw_dir = os.path.join(work, "audio_raw")
     fixed = 0
@@ -95,25 +108,33 @@ def main():
             continue
         p = pages[no]
         sp = p.get("speech_span") or [0, 0]
+        p["atempo"] = 1.0                     # 先清零：防上一轮残留的脏 atempo
         if sp[1] - sp[0] < min_speech:
             p["rate_note"] = "短页不均衡"
             continue
-        dev = p["rate"] / med - 1.0
+        dev = p["srate"] / med - 1.0
         if abs(dev) <= trigger:
-            p["atempo"] = 1.0
             continue
         dev_c = min(atempo_max, max(-atempo_max, dev))
         # 偏快(dev>0)要放慢：输出时长×(1+dev) → ffmpeg atempo=输出速率因子
         atempo = round(1.0 / (1.0 + dev_c), 4)
-        print("第%2d页 语速 %.2f（%+.0f%%）→ atempo %.3f"
-              % (no, p["rate"], dev * 100, atempo))
+        if abs(dev) > atempo_max:
+            # 偏差超出 atempo 硬拉上限：只拉回一部分，其余留偏差——大幅缩放
+            # （>10%）听感发赶，正确做法是统一 seed 重合成该页再对齐。
+            p["rate_note"] = "偏差%+.1f%%超atempo上限，建议重合成" % (dev * 100)
+            print("第%2d页 语速 %.2f（%+.0f%%）→ atempo %.3f [超限：仅部分拉回，建议重合成]"
+                  % (no, p["srate"], dev * 100, atempo))
+        else:
+            print("第%2d页 语速 %.2f（%+.0f%%）→ atempo %.3f"
+                  % (no, p["srate"], dev * 100, atempo))
         if args.dry_run:
             continue
         wav = os.path.join(work, "audio", p["audio"])
         os.makedirs(raw_dir, exist_ok=True)
         raw = os.path.join(raw_dir, os.path.basename(wav))
-        if not os.path.exists(raw):
-            subprocess.run(["cp", wav, raw], check=True)
+        # 无条件刷新：raw 是「本次待缩放源」。若沿用旧备份，--only 重合成的
+        # 新录音会被上一轮的旧 take 悄悄换回（音画错位且无告警）。
+        subprocess.run(["cp", "-f", wav, raw], check=True)
         r = subprocess.run([ff, "-y", "-i", raw, "-filter:a",
                             "atempo=%.4f" % atempo, "-ar", "22050", wav],
                            capture_output=True)
@@ -132,6 +153,8 @@ def main():
                                 round(p["speech_span"][1] * k, 3)]
         p["dur"] = round(p["dur"] * k, 3)
         p["rate"] = round(p["rate"] * atempo, 3)
+        if p.get("srate"):
+            p["srate"] = round(p["srate"] * atempo, 3)   # 句级口径同步缩放
         p["atempo"] = atempo
         fixed += 1
     print("[语速] %d 页做了时间缩放%s" % (fixed, "（dry-run 未落盘）" if args.dry_run else ""))
@@ -158,7 +181,7 @@ def main():
         print("第%2d页 %.1f LUFS → %+.1f dB" % (no, lufs, g))
 
     if not args.dry_run:
-        json.dump(tts, open(tts_path, "w"), ensure_ascii=False, indent=1)
+        cfgmod.atomic_dump(tts, tts_path, ensure_ascii=False, indent=1)
         tl = os.path.join(work, "timeline.json")
         if os.path.exists(tl):
             print("[提醒] 音频已后处理：必须重跑 build_timeline（时长/时间戳已变）")

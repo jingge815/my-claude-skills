@@ -309,6 +309,26 @@ def assemble(timeline, work, content, cfg, title):
     seg_dir = os.path.join(work, "segments")
 
     # 1) 拼接段视频（参数一致，流拷贝）
+    # 段时长一致性：局部 --render-only 后旧段与新建时间轴混用时拦截
+    import json as _j
+    _tl = timeline
+    for pg in _tl["pages"][1:]:
+        seg_f = os.path.join(work, "segments", "seg-%02d.mp4" % pg["page_no"])
+        if not os.path.exists(seg_f):
+            continue
+        want = float(pg.get("seg_dur") or 0)
+        if want <= 0:
+            continue
+        pr = subprocess.run([ff, "-i", seg_f, "-f", "null", "-"], capture_output=True, text=True)
+        m = re.search(r"time=([0-9:.]+)", pr.stderr[-3000:])
+        if m:
+            got = sum(float(x) * f for x, f in zip(reversed(m.group(1).split(":")), (1, 60, 3600)))
+            if abs(got - want) > 0.35:
+                raise SystemExit(
+                    "段时长不一致：seg-%02d 实际 %.2fs vs 时间轴 %.2fs——"
+                    "重建时间轴后须重渲染该页段（--render-only --only %d）"
+                    % (pg["page_no"], got, want, pg["page_no"]))
+
     concat = os.path.join(work, "concat.txt")
     with open(concat, "w") as f:
         for pg in timeline["pages"]:
@@ -370,9 +390,12 @@ def assemble(timeline, work, content, cfg, title):
         print("[音频] 背景音乐已禁用（config [bgm].enabled=false）：纯人声解说")
         filters.append(
             "[narr]aresample=44100,aformat=channel_layouts=stereo,"
-            "volume=%.1fdB,alimiter=limit=%.2f[aout]"
+            "volume=%.1fdB,alimiter=limit=%.2f,"
+            "apad=pad_dur=3[aout]"
             % (float(cfg["mix"].get("narration_gain_db", 0)),
                float(cfg["mix"].get("limiter", 0.95))))
+        # apad：旁白流补 3s 静音——否则 -shortest 在旁白结束即停，
+        # 末页 lead_out 的黑场淡出被截掉。
     fc = ";".join(filters)
 
     safe = "".join(c if c.isalnum() or "一" <= c <= "鿿" else "_" for c in title)[:50].strip("_")

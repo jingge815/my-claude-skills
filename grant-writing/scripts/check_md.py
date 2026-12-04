@@ -930,7 +930,11 @@ def check_c20(ctx: Ctx) -> list[Finding]:
 
 # ---------------------------------------------------------------- C21 AI 味措辞
 AI_FLAVOR_WORDS = ["多维度", "全方位", "全链条", "赋能", "新范式", "全新范式",
-                   "颠覆性", "跨越式", "一站式", "深度融合", "引领性", "开创性"]
+                   "颠覆性", "跨越式", "一站式", "深度融合", "引领性", "开创性",
+                   "画像", "通常在", "值得一提"]  # 一侧/X 侧 由 AI_FLAVOR_PATTERNS 覆盖
+# 「X 侧」（编译器侧/交叉侧/硬件侧…，排除侧面/侧重/侧翼）与「失效面②」式自造编号
+AI_FLAVOR_PATTERNS = [re.compile(r"([一-鿿])侧(?!面|重|点|翼)"),
+                      re.compile(r"面[①②③④⑤⑥⑦⑧⑨⑩]")]
 AI_FLAVOR_RE = re.compile("|".join(map(re.escape, AI_FLAVOR_WORDS)))
 # 「标题：冒号＋括号/引号」式小标题句法（AI 味排比特征），只统计标题与段首冒号句
 COLON_TITLE_RE = re.compile(r"^(?:#{1,6}\s*)?[^：:，。；]{2,16}[：:]\s*[（(「『“]")
@@ -949,6 +953,16 @@ def check_c21(ctx: Ctx) -> list[Finding]:
             hits.append(Finding("C21", "W", i + 1,
                                 f"AI 味堆砌词『{clip(m.group(0))}』：确认非必要后删除，或换成具体机制/对象/数字表述（原则 15）",
                                 snippets(line, m.start())))
+        for pat in AI_FLAVOR_PATTERNS:
+            for m in pat.finditer(line):
+                if m.groups() and m.group(1) in ("单", "双"):
+                    continue        # 单侧/双侧 为统计学术语，放行
+                if any(s <= m.start() < e for s, e in spans):
+                    continue
+                hits.append(Finding("C21", "W", i + 1,
+                                    f"AI 味词『{clip(m.group(0))}』：『X 侧』改『在 X 方面』，自造编号改直接说事实（原则 15）",
+                                    snippets(line, m.start())))
+                break
         dashes += line.count("——")
         if COLON_TITLE_RE.match(line.strip()):
             colon_style += 1

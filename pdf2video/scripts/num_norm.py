@@ -71,7 +71,7 @@ def num_to_cn(num_str: str) -> str | None:
 _YEAR_RE = re.compile(r"(?:(?<=于)|(?<=在)|(?<=公元))?(19|20)\d{2}(?=\s*年)")
 _SPEC_RE = re.compile(r"(?<![\d.])(\d{1,4})\s*[×xX]\s*(\d{1,4})(?![\d.])")
 _PCT_RE = re.compile(r"(?<![\d.])\d{1,6}(?:\.\d+)?\s*[%％]")
-_MUL_RE = re.compile(r"(?<![\d.])\d{1,6}(?:\.\d+)?\s*[×xX](?![\wA-Za-z0-9])")
+_MUL_RE = re.compile(r"(?<![\d.])\d{1,6}(?:\.\d+)?\s*[×xX](?![A-Za-z0-9])")
 _DEC_RE = re.compile(r"(?<![\d.])\d{1,6}\.\d+(?![\d%×xX])")
 _INT_RE = re.compile(r"(?<![\d.])\d{1,7}(?![\d.%×xX])")
 CITE_RE = re.compile(r"\s*\[\d{1,3}\]")

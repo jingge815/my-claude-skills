@@ -173,7 +173,7 @@ def main():
     repo_py = None
     if backend == "cosyvoice":
         from cosyvoice_backend import find_repo_python
-        repo_py = cfg.get("cosy", {}).get("python") or find_repo_python()
+        repo_py = cfg.get("voice", {}).get("cosy", {}).get("python") or find_repo_python()
         if not repo_py or not os.path.exists(repo_py):
             print("[TTS] 找不到 CosyVoice 环境，退回 edge-tts")
             backend = "edge"
@@ -190,18 +190,19 @@ def main():
                 pages.append({"no": 0, "text": clean_for_tts(opening)[0]})
             pages += [{"no": n, "text": clean_for_tts(narration.get(str(n), ""))[0]}
                       for n in sorted(_scope)]
+            cosy = cfg.get("voice", {}).get("cosy", {})   # [voice.cosy]——顶层无 cosy 键
             job = {"pages": pages,
                    "out_dir": out_dir,
-                   "speaker": cfg.get("cosy", {}).get("speaker", "中文女"),
-                   "threads": int(cfg.get("cosy", {}).get("threads", 96)),
-                   "speed": float(cfg.get("cosy", {}).get("speed", 1.0)),
-                   "model_dir": cfg.get("cosy", {}).get("model_dir") or None,
-                   "prompt_voice": cfg.get("cosy", {}).get("prompt_voice",
-                                                          "zh-CN-XiaoyiNeural"),
-                   "prompt_wav": cfg.get("cosy", {}).get("prompt_wav") or None,
-                   "seed": int(cfg.get("cosy", {}).get("seed", 20261201) or 0)}
+                   "speaker": cosy.get("speaker", "中文女"),
+                   "threads": int(cosy.get("threads", 96)),
+                   "speed": float(cosy.get("speed", 1.0)),
+                   "model_dir": cosy.get("model_dir") or None,
+                   "prompt_voice": cosy.get("prompt_voice", "zh-CN-XiaoyiNeural"),
+                   "prompt_wav": cosy.get("prompt_wav") or None,
+                   "seed": int(cosy.get("seed", 20261201) or 0),
+                   "seed_strategy": cosy.get("seed_strategy", "per_page")}
             job_path = os.path.join(out_dir, "tts_job.json")
-            json.dump(job, open(job_path, "w"), ensure_ascii=False)
+            cfgmod.atomic_dump(job, job_path, ensure_ascii=False)
             print("CosyVoice 批量合成启动（整页合成 + 固定 seed，约 %d-%d 分钟，"
                   "见 tts_cosy.json 进度）" % (n_pages * 2, n_pages * 5))
             r = subprocess.run([repo_py, os.path.join(HERE, "cosyvoice_backend.py"),
@@ -268,7 +269,7 @@ def main():
             print("第%2d页：%d 字，音频 %.1fs，%d 个词单元（edge-wb 映射回原文）"
                   % (no, len(text), dur, len(words)))
 
-    json.dump(tts, open(tts_path, "w"), ensure_ascii=False, indent=1)
+    cfgmod.atomic_dump(tts, tts_path, ensure_ascii=False, indent=1)
 
     # ---- 强制对齐（CosyVoice 路径）：真实词级时间戳写回 tts.json ----
     if cosy_result is not None:

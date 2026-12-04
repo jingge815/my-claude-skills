@@ -7,7 +7,8 @@
 
 spec.json 六种类型（综述图型谱，详见 references/figures.md）：
 
-1) type = "taxonomy" —— 分类总览图（综述的招牌图1，左根右叶横排树）
+1) type = "taxonomy" —— 分类总览图（综述的招牌图1，左根右叶横排树；
+   加 "columns": 2 与 "canvas_w": 2000 可切换为根节点顶置、分支两列排布的竖排版式）
 {
   "type": "taxonomy",
   "root": "〈核心问题/领域名，≤12字〉",
@@ -29,7 +30,9 @@ spec.json 六种类型（综述图型谱，详见 references/figures.md）：
      "items": ["A1 〈机制〉", "A2 〈机制〉"], "output": "产出…"}   // output 画容器底条，可省
   ],
   "edges": [["g1", "g2", "边上标签"]],                             // 可省
-  "footer": {"name": "验证/应用载体", "items": ["…", "…"]}         // 底带，可省
+  "footer": {"name": "验证/应用载体", "items": ["…", "…"]}         // 底带，可省；item 亦可写
+                    // {"text": "…", "color": N}：按调色板第 N 色描边（同 taxonomy 分支框样式），
+                    // 用于跨图统一同一概念（如横切带）的样式
 }
 
 3) type = "pipeline" —— 流程图 / 演进路径（level 分层，同级横排）
@@ -177,8 +180,9 @@ class Box:
 
 
 class Edge:
-    def __init__(self, src, dst, label=""):
+    def __init__(self, src, dst, label="", route=None):
         self.src, self.dst, self.label = src, dst, label
+        self.route = route                      # 显式折线点列（如竖排树的分支→叶左侧括线）
 
 
 class Fig:
@@ -208,6 +212,8 @@ class Fig:
 # ------------------------------------------------------------- 各类型布局 --
 
 def layout_taxonomy(spec: dict, fonts: dict) -> Fig:
+    if int(spec.get("columns", 1)) > 1:
+        return layout_taxonomy_grid(spec, fonts, int(spec["columns"]))
     fig = Fig()
     root_text = spec.get("root", "综述主题")
     children = spec.get("children", [])
@@ -262,6 +268,60 @@ def layout_taxonomy(spec: dict, fonts: dict) -> Fig:
             ly += lh + row_gap
         fig.edges.append(Edge(rb, bb))
     fig.w = bx + branch_w + col_gap + leaf_w + 56
+    return fig
+
+
+def layout_taxonomy_grid(spec: dict, fonts: dict, cols: int) -> Fig:
+    """taxonomy 双列版式：根节点顶置，一级分支按列排布（每分支叶竖列挂其下，左侧括线相连）。
+    画布宽由 spec "canvas_w" 指定；分支配色按 children 原始序号，与横排版逐支一致。"""
+    fig = Fig()
+    fig.w = int(spec.get("canvas_w", CANVAS_W))
+    children = spec.get("children", [])
+    fs_root, fs_node, fs_leaf = 48, 44, 42
+    margin, col_gap, row_gap, group_gap, indent, box_pad = 56, 96, 18, 56, 40, 14
+    col_w = (fig.w - 2 * margin - col_gap * (cols - 1)) // cols
+
+    def wrap2(fs, text, logical_w):                 # wrap_text 以超采样墨宽对逻辑宽比较，此处按 SCALE 补偿
+        return wrap_text(load_font(fs), text, logical_w * SCALE)[:2]
+
+    root_lines = wrap2(fs_root, spec.get("root", ""), 332)
+    root_w, root_h = 360, 92
+    rb = Box((fig.w - root_w) // 2, 56, root_w, root_h, root_lines, fs_root, kind="root")
+    rb.meta["id"] = "__root__"
+    fig.add_box(rb)
+
+    trunk_x = fig.w // 2                            # 中央间隙走干线：根→各分支，不穿任何框
+    per = math.ceil(len(children) / cols)
+    y_top = 56 + root_h + 100                       # 根→分支连接带
+    col_bottom = y_top
+    for ci in range(cols):
+        cx = margin + ci * (col_w + col_gap)
+        gy = y_top
+        for k, ch in enumerate(children[ci * per:(ci + 1) * per]):
+            idx = ci * per + k                      # 原始序号：配色与横排版一致（横切线支同色）
+            bh = 80
+            bb = Box(cx, gy, col_w, bh,
+                     wrap2(fs_node, ch.get("name", ""), col_w - 2 * box_pad - 8),
+                     fs_node, kind="branch", meta={"id": f"b{idx}", "color": idx})
+            fig.add_box(bb)
+            arm_x = bb.x + bb.w if cx < trunk_x else bb.x   # 左列从右缘入枝，右列从左缘入枝
+            fig.edges.append(Edge(rb, bb, route=[(trunk_x, 56 + root_h), (trunk_x, gy + bh / 2),
+                                                 (arm_x, gy + bh / 2)]))
+            spine_x = cx + 16
+            ly = gy + bh + row_gap
+            for j, c2 in enumerate(ch.get("children", [])):
+                t = c2 if isinstance(c2, str) else c2.get("name", "")
+                lines = wrap2(fs_leaf, t, col_w - indent - 2 * box_pad - 8)
+                lh = len(lines) * (fs_leaf + 8) + 2 * box_pad + 10
+                lb = Box(cx + indent, ly, col_w - indent, lh, lines, fs_leaf, kind="leaf",
+                         meta={"id": f"b{idx}l{j}"})
+                fig.add_box(lb)
+                fig.edges.append(Edge(bb, lb, route=[(spine_x, gy + bh), (spine_x, ly + lh / 2),
+                                                     (lb.x, ly + lh / 2)]))
+                ly += lh + row_gap
+            gy = ly - row_gap + group_gap
+        col_bottom = max(col_bottom, gy - group_gap)
+    fig.h = col_bottom + 56
     return fig
 
 
@@ -332,10 +392,13 @@ def layout_framework(spec: dict, fonts: dict) -> Fig:
         items = footer.get("items", [])
         iw = (usable - 12 * (len(items) - 1)) // max(1, len(items))
         for k, it in enumerate(items):
-            lines = wrap_text(fonts[fs_item], it, iw - 16)[:1]
+            text, color = (it.get("text", ""), it.get("color")) if isinstance(it, dict) else (it, None)
+            lines = wrap_text(fonts[fs_item], text, iw - 16)[:1]
             bx = 56 + k * (iw + 12)
-            fig.add_box(Box(bx, y, iw, 56, lines, fs_item, kind="banditem",
-                            meta={"id": f"footer{k}"}))
+            meta = {"id": f"footer{k}"}
+            if color is not None:
+                meta["color"] = color
+            fig.add_box(Box(bx, y, iw, 56, lines, fs_item, kind="banditem", meta=meta))
         y += 70
     fig.h = y + 40
 
@@ -560,6 +623,8 @@ def layout_biblio(spec: dict, fonts: dict) -> Fig:
 # ----------------------------------------------------------------- 渲染 --
 
 def edge_points(fig: Fig, e: Edge) -> list[tuple[int, int]]:
+    if getattr(e, "route", None):
+        return e.route
     a, b = fig.find(e.src), fig.find(e.dst)
     ax, ay = a.x + a.w, a.y + a.h / 2
     bx, by = b.x, b.y + b.h / 2
@@ -645,7 +710,11 @@ def render(fig: Fig, out_png: str, spec: dict) -> None:
             c = PALETTE["branch"][b.meta.get("color", 0) % len(PALETTE["branch"])]
             fill, outline, wd = c, c, 0
         elif kind in ("banditem", "event"):
-            fill, outline, wd = PALETTE["band_fill"], PALETTE["frame"], 2
+            if b.meta.get("color") is not None:      # 显式指定调色板色：同 taxonomy 分支描边
+                c = PALETTE["branch"][b.meta["color"] % len(PALETTE["branch"])]
+                fill, outline, wd = (248, 250, 252), c, 3
+            else:
+                fill, outline, wd = PALETTE["band_fill"], PALETTE["frame"], 2
         else:
             fill, outline, wd = "white", PALETTE["frame"], 2
         d.rounded_rectangle([S(x0), S(y0), S(x1), S(y1)], radius=S(8), fill=fill,

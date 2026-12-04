@@ -27,7 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import config as cfgmod  # noqa: E402
 
-_TOKEN_RE = re.compile(r"[0-9A-Za-z!?+.%×]+|.")   # 连续 ASCII 不拆开
+_TOKEN_RE = re.compile(r"[0-9A-Za-z!?+.%×\ue000]+|.")   # 连续 ASCII 不拆开；\ue000=千分位占位，防 hard_cut 把 15,000 切断
 
 PUNCT = "。！？；：，、,.!?;:（）()《》\"\"''—…·"
 SENT_END = "。！？；"
@@ -42,7 +42,11 @@ TAKEAWAY_RE = re.compile(r"一句话|记住|核心|take-?away", re.I)
 
 
 def split_lines(text, max_chars):
-    """按标点层级切字幕行：先句读，超长子句再按逗号/顿号补刀。"""
+    """按标点层级切字幕行：先句读，超长子句再按逗号/顿号补刀。
+    千分位逗号（8,192）不是句读：先占位保护，切完还原，避免数字被拦腰切成两行。
+    """
+    _PC = ""                     # 私用区占位：数字间逗号
+    text = re.sub(r"(?<=\d),(?=\d)", _PC, text)
     lines = []
     for sent in re.split(r"(?<=[。！？；])", text):
         sent = sent.strip()
@@ -71,7 +75,25 @@ def split_lines(text, max_chars):
                 lines.append(buf)
             else:
                 lines.extend(_hard_cut(buf, max_chars))
-    return lines
+    # 孤行合并：太短的字幕行（≤2 字）闪现即逝读不到，能并就并。
+    # 纯标点行并入前行时可放宽 2 字符（半角字符 len 偏大而门禁按全角当量，
+    # 实际不超限），避免「，」孤行闪现。
+    merged = []
+    for ln in lines:
+        short = len(ln.strip()) <= 2
+        if short and merged:
+            lim = max_chars + 2 if all(ch in "，。、：；！？,.;:!?" for ch in ln.strip()) else max_chars
+            if len(merged[-1] + ln) <= lim:
+                merged[-1] += ln
+                continue
+        if short and len(ln) <= 2:      # 前行并不下：暂存待与后行合并
+            merged.append(ln)
+            continue
+        if merged and len(merged[-1]) <= 2 and len(merged[-1] + ln) <= max_chars:
+            merged[-1] += ln
+        else:
+            merged.append(ln)
+    return [ln.replace(_PC, ",") for ln in merged]
 
 
 _JIEBA = None
@@ -88,9 +110,20 @@ def _cut_tokens(text):
         except ImportError:
             _JIEBA = False
     # jieba 的词元（含多字词与 ASCII 词）原样保留——不能再经单字符正则拆开，
-    # 否则"共享"会被拆成"共/享"，断词白做
+    # 否则"共享"会被拆成"共/享"，断词白做。
+    # 千分位占位（15000）可能被 jieba 拆开：相邻 token 若以数字+占位
+    # 符/占位符+数字相接，黏回单原子，防 hard_cut 把 15,000 切断。
     toks = (_JIEBA.cut(text) if _JIEBA else _TOKEN_RE.findall(text))
-    return [t for t in toks if t.strip()]
+    out = []
+    for t in toks:
+        if not t.strip():
+            continue
+        if out and ((out[-1] and out[-1][-1].isdigit() and t.startswith(""))
+                    or (out[-1].endswith("") and t and t[0].isdigit())):
+            out[-1] += t
+        else:
+            out.append(t)
+    return out
 
 
 def _hard_cut(text, max_chars):
@@ -111,8 +144,9 @@ def align_words(text, words):
     """把词级时间戳对回原文：给每个词标上原文 char 区间。"""
     ti = 0
     out = []
+    _SKIP = PUNCT + " 　\n\r\t*`"          # 换行/强调标记：words 键来自 base_clean
     for w in words:
-        while ti < len(text) and text[ti] in PUNCT + " 　":
+        while ti < len(text) and text[ti] in _SKIP:
             ti += 1
         seg = text[ti:ti + len(w["t"])]
         if seg != w["t"]:
@@ -410,6 +444,7 @@ def main():
         # 不与其他区域相交（否则框边会把正文文字切成半截）、不出画布；
         # 居中放不下就左右锚定，都不行就放弃放大（保留高亮）。
         zooms = []
+        zoom_skips = []
 
         def _fits(box, others, contain):
             bx0, by0, bw, bh = box
@@ -436,6 +471,8 @@ def main():
             zh = max(contain[3] - contain[1], (contain[2] - contain[0]) * 9 / 16.0)
             zw = zh * 16 / 9.0
             if zw >= 1918:
+                zoom_skips.append({"page": no, "fig": seg["fig"], "seg": si,
+                                   "why": "整图过宽（zw≥1918），放大无收益"})
                 continue
             others = []
             for name in ("body", "title", "summary"):
@@ -533,8 +570,10 @@ def main():
                 st, en = cl["t"]
                 if abs(tx - px) + abs(ty - py) > 40 and en - st >= 1.5:
                     mv = min(1.0, max(0.45, (en - st) * 0.35))
-                    cursor.append({"t": round(st, 2), "x": px, "y": py, "click": False})
-                    cursor.append({"t": round(st + mv, 2), "x": tx, "y": ty, "click": True,
+                    cursor.append({"t": round(st + lead_in, 2), "x": px, "y": py,
+                                   "click": False})   # 页内基准：音频内时间+lead_in
+                    cursor.append({"t": round(st + mv + lead_in, 2), "x": tx, "y": ty,
+                                   "click": True,
                                    "cl": {"text": cl["text"],
                                           "t": [round(st, 2), round(en, 2)]}})
                     px, py = tx, ty
@@ -558,7 +597,7 @@ def main():
                                          round(t0 + lead_in + tt2[1], 2)],
                        "page": no} for ln, tt2 in zip(lines, times)],
             "segments": segments, "regions": regs,
-            "cursor": cursor, "zooms": zooms,
+            "cursor": cursor, "zooms": zooms, "zoom_skips": zoom_skips,
         })
         t += seg_dur
         print("第%2d页（%-12s）音频%.1fs %d行字幕 %d段 %d个放大"

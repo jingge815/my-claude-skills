@@ -5,7 +5,8 @@
     python3 scripts/check_techdoc.py <文档绝对路径> [--project-root <项目根目录>]
                                      [--chinese-style] [--mermaid]
 
-默认检查占位符、代码围栏、图表编号与引用、本地链接、文件路径与行号、空转套话。
+默认检查占位符、代码围栏、图表编号与引用、本地链接、文件路径与行号、空转套话、
+文风红线（直角引号「」、破折号超 3 处、AI 味词、标题含括号冒号、正文冒号与全角括号密度）。
 --chinese-style 增加两个全角空格缩进和条目行硬换行检查。
 --mermaid 在系统存在 mmdc 时逐块渲染到临时 SVG；没有 mmdc 时警告并跳过。
 
@@ -45,6 +46,11 @@ PATH_REF_RE = re.compile(
     r"(?::(?P<loc>.+))?$"
 )
 BANNED_PHRASES = ("下面我们来看", "下面我们来", "值得一提的是", "不难发现")
+# 文风红线（T10）：AI 味词与标点纪律，与 SKILL.md「文风红线」对应
+AI_FLAVOR_WORDS = ("口径", "画像", "缺口", "通常在")  # 一侧/X 侧 由 AI_SIDE_RE 覆盖，避免双报
+AI_SIDE_RE = re.compile(r"([一-鿿])侧(?!面|重|点|翼)")      # 泛化「X 侧」（单侧/双侧放行）
+AI_NUM_FACE_RE = re.compile(r"面[①②③④⑤⑥⑦⑧⑨⑩]")        # 「失效面②」式自造编号
+HEADING_BAD_RE = re.compile(r"[（()）：:]")
 KNOWN_FILENAMES = {"Makefile", "Dockerfile", "Jenkinsfile", "LICENSE", "CONTRIBUTING"}
 CHECKABLE_SUFFIXES = {
     ".c", ".cc", ".cfg", ".conf", ".cpp", ".cs", ".css", ".csv", ".go", ".graphql",
@@ -389,6 +395,56 @@ def check_chinese_style(doc: Document, report: Report) -> None:
             report.error("T08", i + 1, "条目或属性行末尾缺少两个空格的 Markdown 硬换行")
 
 
+def check_style(doc: Document, report: Report) -> None:
+    """T10 文风红线：直角引号、破折号上限、AI 味词、标题括号冒号、冒号与括号密度。"""
+    dashes = 0
+    prose = []
+    for i in doc.outside_code():
+        line = doc.lines[i]
+        text = strip_inline_code(line)
+        if "「" in text or "」" in text:
+            report.error("T10", i + 1, "出现直角引号『「』/『」』，改用双引号或书名号")
+        dashes += text.count("——")
+        if HEADING_RE.match(line):
+            marks = re.match(r"\s*(#+)", line)
+            level = len(marks.group(1)) if marks else 0
+            title = line.strip().lstrip("#").strip()
+            if level >= 2 and HEADING_BAD_RE.search(title):
+                report.error("T10", i + 1, f"标题含括号或冒号：{clip(title, 30)}")
+            elif level == 1:
+                if re.search(r"[（()）]", title):
+                    report.error("T10", i + 1, f"文档主标题含括号：{clip(title, 30)}")
+                elif title.count("：") > 1 or ("：" in title and title.index("：") > 7):
+                    report.error("T10", i + 1, f"文档主标题冒号仅允许一个前置标签（如『技术文档：主题』）：{clip(title, 30)}")
+        else:
+            for word in AI_FLAVOR_WORDS:
+                if word in text:
+                    report.warning("T10", i + 1, f"AI 味词『{word}』：改用具体表述（在 X 方面/判据/特征等）")
+                    break
+            else:
+                for side in AI_SIDE_RE.finditer(text):
+                    if side.group(1) not in ("单", "双"):    # 单侧/双侧 为统计学术语，放行
+                        report.warning("T10", i + 1, f"AI 味词『{side.group(0)}』：『X 侧』改『在 X 方面』")
+                        break
+                else:
+                    face = AI_NUM_FACE_RE.search(text)
+                    if face:
+                        report.warning("T10", i + 1, f"AI 味词『{face.group(0)}』：自造编号改直接说事实")
+            if line.startswith("　　"):
+                prose.append(text)
+    if dashes > 3:
+        report.warning("T10", None, f"破折号——共 {dashes} 处超过 3 处上限，解释性内容改逗号后置")
+    full = "".join(prose)
+    han = len(re.findall(r"[一-鿿]", full))
+    if han > 2000:
+        colon = full.count("：")
+        paren = full.count("（")
+        if colon / han * 1000 > 4:
+            report.warning("T10", None, f"正文冒号 {colon} 处（{colon / han * 1000:.1f}/千字）超过 4/千字，定义与列举之外少用")
+        if paren / han * 1000 > 6:
+            report.warning("T10", None, f"全角括号 {paren} 处（{paren / han * 1000:.1f}/千字）超过 6/千字，解释性内容改逗号后置")
+
+
 def check_mermaid(doc: Document, report: Report) -> None:
     blocks = [block for block in doc.blocks if block.end is not None and block.language == "mermaid"]
     if not blocks:
@@ -450,6 +506,7 @@ def main() -> int:
     check_local_links(doc, report)
     check_source_paths(doc, project_root, report)
     check_filler(doc, report)
+    check_style(doc, report)
     if args.chinese_style:
         check_chinese_style(doc, report)
     if args.mermaid:

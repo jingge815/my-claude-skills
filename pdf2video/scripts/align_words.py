@@ -23,6 +23,7 @@ tts_narration.py 合成完会自动用该 venv 的 python 子进程调用本脚�
 """
 
 import argparse
+import config as cfgmod
 import json
 import os
 import re
@@ -230,7 +231,7 @@ def main():
             n_fail += 1
 
     tts["align"] = {"backend": "mms_fa", "pages_done": n_done, "pages_failed": n_fail}
-    json.dump(tts, open(tts_path, "w"), ensure_ascii=False, indent=1)
+    cfgmod.atomic_dump(tts, tts_path, ensure_ascii=False, indent=1)
     print("对齐完成：%d 页成功，%d 页失败 → %s" % (n_done, n_fail, tts_path))
     if n_fail:
         raise SystemExit(1)

@@ -74,6 +74,24 @@ HR_RE = re.compile(r"^(?:-{3,}|\*{3,}|_{3,})$")
 LIST_RE = re.compile(r"^(?:\d+[.、)]|[-*•])\s+\S")
 HTML_RE = re.compile(r"</?[a-zA-Z][^>]*>")
 
+# 中文与英文单词之间的空格剥离：只删「汉字/中文标点 ↔ 英文字母」边界的空格，
+# 英文单词之间的空格、数字相关空格（图 1、3 张量、80 万）一律不动。
+_CJK_CLS = (r"一-鿿㐀-䶿、。，；：！？"
+             r"“”‘’（）《》【】")
+_CJK_SP_EN = re.compile(rf"(?<=[{_CJK_CLS}])[ \t]+(?=[A-Za-z(\[])")
+_EN_SP_CJK = re.compile(rf"(?<=[A-Za-z)\]%])[ \t]+(?=[{_CJK_CLS}])")
+# 行内标记（**加粗**、`代码`）夹在中英边界之间时，标记两侧的空格同样剥离；
+# 英文之间的空格（word **bold**）不受影响。
+_MD_EDGE = re.compile(
+    rf"(?<=[{_CJK_CLS}])[ \t]+(?=[*_`]+\S)"           # 中文 空格 行内标记
+    rf"|(?<=[*_`])[ \t]+(?=[{_CJK_CLS}])"              # 标记 空格 中文
+    rf"|(?<=[A-Za-z)\]%])[ \t]+(?=[*_`]+[{_CJK_CLS}])"  # 英文 空格 标记+中文
+)
+
+
+def tight_ws(text):
+    return _MD_EDGE.sub("", _EN_SP_CJK.sub("", _CJK_SP_EN.sub("", text)))
+
 # w:pPr 子元素的 schema 顺序（w:pStyle 之后依次），手工插入元素时据此定位。
 PPR_ORDER = (
     "w:pStyle", "w:keepNext", "w:keepLines", "w:pageBreakBefore", "w:framePr", "w:widowControl",
@@ -158,7 +176,9 @@ def set_font(run, size, *, ea=BODY_EA, latin=BODY_LATIN, bold=False, color=None)
 
 
 def add_rich(p, text, size, *, bold=False, color=None, ea=BODY_EA, latin=BODY_LATIN):
-    """渲染行内标记：**加粗** → 加粗 run；*斜体*、`代码` → 剥离标记保留文字。"""
+    """渲染行内标记：**加粗** → 加粗 run；*斜体*、`代码` → 剥离标记保留文字；
+    先整体剥离中英文字间空格再分段，防止标记切断边界漏剥。"""
+    text = tight_ws(text)
     def emit(t, is_bold):
         if t:
             set_font(p.add_run(t), size, ea=ea, latin=latin, bold=is_bold, color=color)
@@ -221,6 +241,8 @@ def add_image(doc, path: Path, text_width_emu: int):
     """居中插图，按版心宽等比缩放；段落强制自动行距，否则固定值行距会让 Word 只显示一个行高。"""
     if not path.is_file():
         die(f"图片不存在: {path}")
+    if path.suffix.lower() not in (".png", ".jpg", ".jpeg"):
+        die(f"图片格式 {path.suffix} 不受支持（仅 png/jpg/jpeg），请转换后重试: {path}")
     try:
         with Image.open(path) as im:
             w_px, h_px = im.size
@@ -241,6 +263,12 @@ def add_image(doc, path: Path, text_width_emu: int):
     pf.keep_with_next = True                # 与下方图题同页
     set_spacing(p, line=None, lineRule="auto")
     p.add_run().add_picture(str(path), width=Cm(w_cm), height=Cm(h_cm))
+    try:                                    # 补 wp:inline 必需属性（缺 dist* 部分 Word/WPS 不渲染图）
+        el = doc.inline_shapes[-1]._inline
+        for k in ("distT", "distB", "distL", "distR"):
+            el.set(k, "0")
+    except Exception:
+        pass
     return p
 
 
@@ -472,7 +500,14 @@ def build(md_path: Path, out: Path, template: Path | None):
 
     out.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(out))
-    print(f"[docx] 完成: {out}（标题 {n_title}，段落 {n_par}，插图 {n_img} 张，表格 {n_tab} 个，参考文献 {n_ref} 条）")
+    # 构建后自检：图数一致、无零尺寸图（防静默丢图/不可见图）
+    chk = Document(str(out))
+    if len(chk.inline_shapes) != n_img:
+        die(f"docx 内嵌图片 {len(chk.inline_shapes)} != md 插图 {n_img}，存在静默丢图")
+    for shp in chk.inline_shapes:
+        if not shp.width or not shp.height or shp.width <= 0 or shp.height <= 0:
+            die("存在零宽/零高图片（Word 中不可见），请检查图片文件")
+    print(f"[docx] 完成: {out}（标题 {n_title}，段落 {n_par}，插图 {n_img} 张，表格 {n_tab} 个，参考文献 {n_ref} 条，自检通过）")
 
 
 def _add_body(doc, s):
