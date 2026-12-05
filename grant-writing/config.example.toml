@@ -6,46 +6,64 @@
 #   "fable" | "opus" | "sonnet" | "haiku" | "inherit"
 #   inherit = 用主对话模型派发（不传 model 参数）。
 #
-# 配置原则：判定与评审用强模型（函评评审员、竞标裁判），检索与构建可用便宜档，
+# 配置原则：判定与评审用强模型（选题评审、反方、函评评审员、竞标裁判），检索、核对与构建可用便宜档，
 # 写作质量直接决定成稿水平的用强写作档。
 
 [leader]              # 主对话：三案选优（无独立裁判时）、阶段裁决、门禁判定
 model = "inherit"
 
-[worker.decompose]    # 拆解员（阶段 1）
+[worker.topic]        # 选题员（阶段 1：锚定六问、候选题目与候选轴、主线脉络初版）
 model = "inherit"
 
-[worker.search]       # 调研员（阶段 2 检索下载、撞题核查）
+[worker.topic_review] # 选题评审员（阶段 1 对撞：重要性、紧迫性、独特性、可行性四问）
 model = "inherit"
 
-[worker.read]         # 精读员（阶段 2 分片需求导向精读）
+[worker.search]       # 调研员（阶段 2a/2b/2c 检索下载、撞题核查、定向补查）
 model = "inherit"
 
-[worker.argument]     # 论证员（阶段 3：调研论证 + 对应链前五列）
+[worker.read]         # 精读员（阶段 2b/2c 分片，带着脉络格的问题精读）
+model = "inherit"
+
+[worker.skeptic]      # 缺口反证员（阶段 2b 末对撞：论证缺口已被解决或数字夸大）
+model = "inherit"
+
+[worker.argument]     # 思路员（阶段 3：思路方案、对应链、定向补查清单）
+model = "inherit"
+
+[worker.opponent]     # 反方评审员（阶段 3 对撞：推翻选定的轴）
+model = "inherit"
+
+[worker.judge]        # 竞标裁判（阶段 3 选优；不配置或不存在时由主对话担任）
 model = "inherit"
 
 [worker.format]       # 格式员（阶段 4）
 model = "inherit"
 
-[worker.extract]      # 提炼员（5a 已有工作提炼）
+[worker.extract]      # 盘点员（5a 前期基础盘点与能力矩阵）
 model = "inherit"
 
-[worker.write]        # 写手（5b 正文、6 修复、7 修订）
+[worker.write]        # 写手（5b 分块写作、6 修复、7 修订）
 model = "inherit"
 
-[worker.figure]       # 画图员（5c，含 gantt）
+[worker.section_review] # 分节评审员（5b 每块写完对撞：段落功能、缺口承接、成文性、强调）
 model = "inherit"
 
-[worker.audit]        # 审查员（6b 十条验证点 + AI 使用声明生成）
+[worker.verify]       # 核对员（5b 核对轮、6c 待核实：数字与论断回原文）
 model = "inherit"
 
-[worker.proof]        # 校对员（6c 三路，含去 AI 味第 3 路）
+[worker.figure]       # 画图员（5c：route / framework / flow / gantt 与素材图接入）
+model = "inherit"
+
+[worker.audit]        # 审查员（6b 两张清单 + AI 使用声明生成）
+model = "inherit"
+
+[worker.proof]        # 校对员（6c 三路，含成文性专项与去 AI 味第 3 路）
 model = "inherit"
 
 [worker.build]        # 构建员（6d docx 构建与渲染目检）
 model = "inherit"
 
-# ---- 竞标面板（阶段 3）：条目数 = 竞标方案数（默认 3），互不通气并行 ----
+# ---- 竞标面板（阶段 3）：条目数 = 竞标方案数（默认 3），互不通气并行，三案比的是轴与框架 ----
 [[panel.bid]]
 name = "bid-a"
 model = "inherit"
@@ -60,20 +78,20 @@ model = "inherit"
 
 # ---- 函评面板（阶段 6a）：默认 3 个互不通气但职责不同的评审员，建议配强模型 ----
 [[panel.review]]
-name = "domain"       # 领域：缺口、代表/最接近竞争工作、创新及研究基础
+name = "domain"       # 领域：缺口、最接近竞争工作、独有杠杆、能力矩阵、创新及研究基础
 model = "inherit"
 
 [[panel.review]]
-name = "methods"      # 方法/统计：设计、对照、验证、依赖、风险与可行性
+name = "methods"      # 方法/统计：设计、对照、验证、难点可行论证、方案可核算、产出对账
 model = "inherit"
 
 [[panel.review]]
-name = "compliance"   # 合规与可读性：具体通知、形式要求、目标读者与图表表达
+name = "compliance"   # 合规与可读性：具体通知、形式要求、版面、成文性、强调、目标读者
 model = "inherit"     # full 两人评审可删除本条并由 6b 补足；一次性 review 须保留或标明未覆盖
 
 # ---- 按基金类别的写作参数（覆盖技能默认）----
 [thresholds]
-# 文献不设统一篇数下限；按 references/stage-2-research.md 的五项证据覆盖门禁验收。
+# 文献不设统一篇数下限；按 references/stage-2-research.md 的五项证据覆盖门禁与主线脉络格状态验收。
 # 研究内容条数（写给格式说明的默认区间）
 contents_general = "3-4"
 contents_young = "2-3"
@@ -81,4 +99,11 @@ contents_young = "2-3"
 abstract_chars = 400
 # 正文页数上限（NSFC 2026 默认 30；估算公式见 references/docx-build.md）
 body_pages = 30
+# 页数预算档位（基础强 / 基础弱）：立项依据, 研究内容, 研究基础，单位页
+page_budget_strong = "7-8, 8-9, 12-13"
+page_budget_weak = "8, 10-11, 10"
+# 强调档位：bold | bold+blue（默认）| bold+blue+underline；模板或单位禁止彩色时降为 bold
+emphasis = "bold+blue"
+# 旧公式（方法分类版现状等）默认关闭；用户要求时改 true，写手读 writing-formulas.md，check_md 加 --style formula
+style_formula = false
 # 模拟函评不设分数门禁；按 CRITICAL/MAJOR 处置、分歧和全稿回归验收。

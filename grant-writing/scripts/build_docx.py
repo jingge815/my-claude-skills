@@ -14,12 +14,18 @@
   ![](figs/x.png)     居中插图：图片段落强制自动行距（lineRule="auto" 且无 w:line，否则 Word 只显示
                       一个行高、图会「消失」）；宽度 ≤ 版心宽（默认 16.0cm，--template 时取模板节
                       pgSz − pgMar），高度 ≤ 22cm，窄于 700px 的图不放大到 96dpi 原尺寸以上
-  图N 题目            居中图题（图片下一行），五号加粗
+  图N 题目            居中图题（图片下一行），五号加粗；其后紧跟（中间无空行）以（a）/(a)/（b）…开头的
+                      多子图图注续行并入同一图题段，不按正文缩进
   表N 题目            居中表题（表格上一行），五号加粗
+  （…）               官方提纲提示行：紧跟标题行（中间无空行）、整行被全角括号包裹且 ≤80 字时，按蓝色
+                      0070C0 斜体五号、左对齐、无首行缩进渲染；其他以括号开头的段落仍按正文
   | a | b |           GFM 表格：Table Grid，表头加粗浅灰底 EDEDED，单元格 10.5pt，超过 6 列自动调整列宽
   ```…```             代码块：Consolas/宋体 9pt 左缩进逐字渲染，并打印警告（终稿禁止 ASCII 图）
   ## 参考文献         参考文献节：其后 [n] 开头的行按 10.5pt、悬挂缩进 0.75cm、1.3 倍行距渲染
   **加粗** / *斜体* / `代码`   行内加粗转为真实加粗；斜体与反引号剥离标记后保留文字
+  {{b}}文字{{/b}}      蓝色 0070C0 加粗 run（如各节总起句）；{{u}}文字{{/u}} 下划线 run
+                      两种记号与 **加粗** 可任意嵌套叠加（{{b}}**x**{{/b}}、**{{u}}x{{/u}}**），记号本身不输出为正文；
+                      代码块内逐字渲染不解析记号
 
 空行分隔块；其余未识别的行按正文段落渲染并打印警告，不中断构建。
 --template 给出时以模板 docx 为底稿：页面设置、页眉页脚、样式沿用模板，原有段落原位保留，新内容追加其后。
@@ -59,10 +65,17 @@ HEADING_FMT = (
     (12, BODY_EA, BODY_LATIN, 4, 2),
 )
 
+BLUE = RGBColor(0x00, 0x70, 0xC0)   # 官方提纲提示行、{{b}} 记号
+
 # 行内标记：**加粗** | *斜体*（剥离） | `代码`（剥离）。斜体两侧须紧贴非空白且前一个字符不是 ASCII 字母数字，
-# 避免 3*4*5 这类乘法被误剥。
-INLINE_RE = re.compile(
-    r"\*\*(.+?)\*\*|(?<![A-Za-z0-9*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\*)|`([^`\n]*)`")
+# 避免 3*4*5 这类乘法被误剥。成对的 ** 切换加粗状态位，落单的 ** 按字面保留（与旧版惰性配对一致）。
+TOK_RE = re.compile(
+    r"\*\*|(?<![A-Za-z0-9*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\*)|`([^`\n]*)`")
+# {{b}}…{{/b}} 蓝色加粗、{{u}}…{{/u}} 下划线：记号只切换状态位，不输出为正文。
+MARK_RE = re.compile(r"(\{\{/?[bu]\}\})")     # 捕获组：split 时保留记号本身
+HINT_RE = re.compile(r"^（.*）$")                 # 官方提纲提示行：整行被全角括号包裹
+HINT_MAX = 80
+SUBCAP_RE = re.compile(r"^[（(][A-Za-z][)）]")     # 多子图图注续行：（a）/(a) 开头
 IMG_RE = re.compile(r"^!\[[^\]]*\]\(\s*([^)\s]+)(?:\s+\"[^\"]*\")?\s*\)$")
 URL_RE = re.compile(r"^[A-Za-z][\w+.-]*://")
 HEAD_RE = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
@@ -80,17 +93,20 @@ _CJK_CLS = (r"一-鿿㐀-䶿、。，；：！？"
              r"“”‘’（）《》【】")
 _CJK_SP_EN = re.compile(rf"(?<=[{_CJK_CLS}])[ \t]+(?=[A-Za-z(\[])")
 _EN_SP_CJK = re.compile(rf"(?<=[A-Za-z)\]%])[ \t]+(?=[{_CJK_CLS}])")
-# 行内标记（**加粗**、`代码`）夹在中英边界之间时，标记两侧的空格同样剥离；
-# 英文之间的空格（word **bold**）不受影响。
+# 行内标记（**加粗**、`代码`、{{b}}/{{u}} 记号）夹在中英边界之间时，标记两侧的空格同样剥离；
+# 英文之间的空格（word **bold**、word {{b}}bold{{/b}}）不受影响。
+# 记号先换成占位符 \x00 让边界规则看穿它，剥完再还原。
 _MD_EDGE = re.compile(
-    rf"(?<=[{_CJK_CLS}])[ \t]+(?=[*_`]+\S)"           # 中文 空格 行内标记
-    rf"|(?<=[*_`])[ \t]+(?=[{_CJK_CLS}])"              # 标记 空格 中文
-    rf"|(?<=[A-Za-z)\]%])[ \t]+(?=[*_`]+[{_CJK_CLS}])"  # 英文 空格 标记+中文
+    rf"(?<=[{_CJK_CLS}])[ \t]+(?=[*_`\x00]+\S)"            # 中文 空格 行内标记
+    rf"|(?<=[*_`\x00])[ \t]+(?=[{_CJK_CLS}])"              # 标记 空格 中文
+    rf"|(?<=[A-Za-z)\]%])[ \t]+(?=[*_`\x00]+[{_CJK_CLS}])"  # 英文 空格 标记+中文
 )
 
 
 def tight_ws(text):
-    return _MD_EDGE.sub("", _EN_SP_CJK.sub("", _CJK_SP_EN.sub("", text)))
+    marks = iter(MARK_RE.findall(text))
+    t = _MD_EDGE.sub("", _EN_SP_CJK.sub("", _CJK_SP_EN.sub("", MARK_RE.sub("\x00", text))))
+    return re.sub("\x00", lambda _: next(marks), t)
 
 # w:pPr 子元素的 schema 顺序（w:pStyle 之后依次），手工插入元素时据此定位。
 PPR_ORDER = (
@@ -158,10 +174,12 @@ def no_snap_to_grid(p):
     ppr_get_or_add(p._p.get_or_add_pPr(), "w:snapToGrid").set(qn("w:val"), "0")
 
 
-def set_font(run, size, *, ea=BODY_EA, latin=BODY_LATIN, bold=False, color=None):
+def set_font(run, size, *, ea=BODY_EA, latin=BODY_LATIN, bold=False, color=None, italic=False, underline=False):
     f = run.font
     f.size = Pt(size)
     f.bold = bold
+    f.italic = italic
+    f.underline = underline
     f.name = latin
     if color is not None:
         f.color.rgb = color
@@ -175,22 +193,62 @@ def set_font(run, size, *, ea=BODY_EA, latin=BODY_LATIN, bold=False, color=None)
     rfonts.set(qn("w:eastAsia"), ea)
 
 
-def add_rich(p, text, size, *, bold=False, color=None, ea=BODY_EA, latin=BODY_LATIN):
-    """渲染行内标记：**加粗** → 加粗 run；*斜体*、`代码` → 剥离标记保留文字；
+def _tokens(text):
+    """把一行文本切成 (kind, text) 记号序列，kind ∈ text / ** / it / code / b / eb / u / eu。
+    {{…}} 记号优先切分（硬边界），段内再识别 **、*斜体*、`代码`，斜体/反引号不会吞掉记号。"""
+    toks = []
+    for k, piece in enumerate(MARK_RE.split(text)):
+        if k % 2:
+            toks.append(({"{{b}}": "b", "{{u}}": "u", "{{/b}}": "eb", "{{/u}}": "eu"}[piece], piece))
+            continue
+        pos = 0
+        for m in TOK_RE.finditer(piece):
+            if m.start() > pos:
+                toks.append(("text", piece[pos:m.start()]))
+            if m.group(0) == "**":
+                toks.append(("**", m.group(0)))
+            else:
+                toks.append(("it" if m.group(1) is not None else "code", m.group(1) or m.group(2)))
+            pos = m.end()
+        if pos < len(piece):
+            toks.append(("text", piece[pos:]))
+    return toks
+
+
+def add_rich(p, text, size, *, bold=False, color=None, ea=BODY_EA, latin=BODY_LATIN, italic=False):
+    """渲染行内标记（小状态机）：stars（**…**）、blue（{{b}}…{{/b}}，蓝色加粗）、ul（{{u}}…{{/u}}）
+    三个状态位；状态相同的连续文本段合成一个 run，段内再套用 *斜体* / `代码` 剥离。
     先整体剥离中英文字间空格再分段，防止标记切断边界漏剥。"""
     text = tight_ws(text)
-    def emit(t, is_bold):
-        if t:
-            set_font(p.add_run(t), size, ea=ea, latin=latin, bold=is_bold, color=color)
-    pos = 0
-    for m in INLINE_RE.finditer(text):
-        emit(text[pos:m.start()], bold)
-        if m.group(1) is not None:
-            emit(m.group(1), True)
+    toks = _tokens(text)
+    last_bb = max((k for k, (kind, _) in enumerate(toks) if kind == "**"), default=-1)
+    stars = blue = ul = False
+    buf: list[str] = []
+
+    def flush():
+        if buf:
+            set_font(p.add_run("".join(buf)), size, ea=ea, latin=latin, bold=bold or stars or blue,
+                     color=BLUE if blue else color, italic=italic, underline=ul)
+            buf.clear()
+
+    for k, (kind, val) in enumerate(toks):
+        if kind in ("text", "it", "code"):
+            buf.append(val)
+        elif kind == "**" and not stars and k == last_bb:    # 落单的 ** 按字面保留
+            buf.append(val)
         else:
-            emit(m.group(2) if m.group(2) is not None else m.group(3), bold)
-        pos = m.end()
-    emit(text[pos:], bold)
+            flush()                                          # 状态即将变化，先落盘同状态文本段
+            if kind == "**":
+                stars = not stars
+            elif kind == "b":
+                blue = True
+            elif kind == "eb":
+                blue = False
+            elif kind == "u":
+                ul = True
+            else:
+                ul = False
+    flush()
 
 
 def indent_2chars(p, size_pt):
@@ -235,6 +293,17 @@ def add_caption(doc, text, *, above):
         pf.keep_with_next = True
     add_rich(p, text, CAPTION_PT, bold=True)
     return p
+
+
+def add_hint(doc, text):
+    """官方提纲提示行（标题后紧跟的括号提示）：蓝色 0070C0 斜体五号，左对齐、无首行缩进。"""
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    pf = p.paragraph_format
+    pf.space_before, pf.space_after = Pt(0), Pt(4)
+    pf.line_spacing = 1.3
+    add_rich(p, text, CAPTION_PT, color=BLUE, italic=True)
+    return 1
 
 
 def add_image(doc, path: Path, text_width_emu: int):
@@ -366,10 +435,12 @@ def build(md_path: Path, out: Path, template: Path | None):
     n_title = n_par = n_img = n_tab = n_ref = 0
     in_code, in_refs = False, False
     code_warned = False                                 # 每个代码块只警告一次
+    after_heading = False                               # 上一行是否标题行（中间无空行）
     i = 0
     while i < len(lines):
         line = lines[i].rstrip()
         s = line.strip()
+        after_heading, follows_heading = False, after_heading   # 空行/围栏/任何非标题行都会重置
         if FENCE_RE.match(line):                        # 代码块围栏
             if in_code and doc.paragraphs:
                 doc.paragraphs[-1].paragraph_format.keep_with_next = False
@@ -407,6 +478,7 @@ def build(md_path: Path, out: Path, template: Path | None):
         if m:                                           # 标题
             level = len(m.group(1))
             text = re.sub(r"\s+#+$", "", m.group(2)).strip()
+            after_heading = True
             if level == 1:                              # 文档标题
                 p = doc.add_paragraph()
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -447,6 +519,12 @@ def build(md_path: Path, out: Path, template: Path | None):
             add_image(doc, (md_path.parent / src).resolve(), text_width_emu)
             n_img += 1
         elif is_caption and cap_m.group(1) == "图":     # 图题
+            j = i + 1
+            while j < len(lines) and SUBCAP_RE.match(lines[j].strip()):   # 多子图图注续行并入图题
+                j += 1
+            if j > i + 1:
+                s = " ".join([s] + [lines[k].strip() for k in range(i + 1, j)])
+                i = j - 1
             add_caption(doc, s, above=False)
             n_par += 1
         elif is_caption:                                # 表题（后面应紧跟表格）
@@ -490,6 +568,8 @@ def build(md_path: Path, out: Path, template: Path | None):
             add_rich(p, s, CAPTION_PT)
             n_par += 1
             n_ref += 1
+        elif follows_heading and len(s) <= HINT_MAX and HINT_RE.match(s):   # 官方提纲提示行
+            n_par += add_hint(doc, s)
         else:                                           # 正文段落（含未知构造）
             if LIST_RE.match(s):
                 warn(f"正文含列表条目，申请书正文应为连贯段落（第 {n_th} 段）: {s[:30]}")

@@ -1,9 +1,9 @@
-"""用 PIL 绘制科研项目申请书的中文框架图 / 流程图，内置重叠审计，任一项失败即退出 1。
+"""用 PIL 绘制科研项目申请书的中文框架图 / 流程图 / 技术路线图，内置重叠审计，任一项失败即退出 1。
 
 用法: .venv/bin/python scripts/draw_figure.py <spec.json> <out.png>
       写入 <out.png> 与 <out.png>.audit.txt>（逐项审计 PASS/FAIL，末尾可追加视觉自检记录）。
 
-spec.json 三种类型（画法与字段以本 docstring 为准，详见 references/figures.md）：
+spec.json 四种类型（画法与字段以本 docstring 为准，详见 references/figures.md）：
 
 1) type = "framework"  —— 研究框架图 / 总体架构图（分组容器 = 研究内容，条目 = 模块）
 {
@@ -53,6 +53,28 @@ spec.json 三种类型（画法与字段以本 docstring 为准，详见 referen
    条内文字深条用白、浅条用深色。参数校验违反（rows >8、outputs >3、label >16 字、
    不满足 1 ≤ start < end ≤ total_months）直接报错退出，属参数错误而非审计 FAIL。
 
+4) type = "route"  —— 项目研究技术路线图 / 总体框图（自上而下：总目标 → 科学问题 → 研究内容模块 → 预期产出）
+{
+  "type": "route", "title": "…", "show_title": false,
+  "objective": "揭示高温高湿环境下涂层的损伤机制并建立寿命预测方法",      // 必填，≤40 字，顶部通栏（深蓝底白字）
+  "questions": [                                                        // 2–3 条，橙色条带，画在模块上方
+    {"id": "q1", "text": "科学问题1  涂层损伤如何演化", "spans": ["m1", "m2"]},   // text ≤20 字；spans = 条带横跨的模块 id
+    {"id": "q2", "text": "科学问题2  环境因素如何耦合", "spans": ["m2"]}
+  ],
+  "modules": [                                                          // ≥2 个（≤8）：≤4 个一行，5–8 个两行，"per_row" 可改
+    {"id": "m1", "title": "研究内容1  损伤环境调研",                      // title ≤15 字
+     "items": ["典型工况调研", "失效件形貌分析", "微区缺陷表征"],           // 2–4 条，每条 ≤20 字，自动加 ①②③④ 步骤编号
+     "output": "建立损伤谱与失效特征库"}                                  // 可省，≤24 字，蓝底白字
+  ],
+  "steps": [["m1", "m2", "损伤谱"], ["m2", "m3", "演化机理"]],            // 模块间箭头，label 必填 ≤12 字
+  "footer": {"name": "预期产出", "items": ["机理模型一套", "预测软件原型"]},
+  "forbidden_variants": ["系统栈", "平台"]
+}
+   条带宽度 = 所 spans 模块容器的 x 范围：spans 相同的上下叠放，不同的按区间着色分层（宽的在上、窄的贴近模块），
+   同层互不相交。steps：同行相邻走容器间空隙（标签在线上方）；第 0 行内非相邻走顶部 arc lane；跨行、非首行内非相邻
+   走行间隙（标签压在水平段上，沿线滑动避让其他边）。标签超过 6 字、条目/产出超过一行宽时匀称折成两行。
+   模块越多每行字数越少（4 个模块时条目约 7 字/行，宜 ≤12 字）；两行布局时条带仍在顶部、按模块 x 范围对齐。
+
 审计项（任一 FAIL 退出 1，PNG 仍写出供查看）：
   text-in-box      每个框内文字实际渲染宽高都在框内（留白 ≥ 8px）
   node×node        任意两个框不相交且间距 ≥ 6px（边标签压框、标签互压也并入本项报告）
@@ -62,8 +84,14 @@ spec.json 三种类型（画法与字段以本 docstring 为准，详见 referen
   text-in-canvas   全部元素在画布内且留边 ≥ 8px
   font-size        节点文字 ≥ 18px、标签 ≥ 14px（逻辑像素）
   term-consistency forbidden_variants 中的词不出现
+  route-objective / route-questions / route-modules / route-steps   （仅 route）spec 形状与数量上限，越界即 FAIL：
+                  objective 1–40 字；questions 2–3 条、text ≤20 字、spans 至少 1 个且全为存在的模块 id；
+                  modules ≥2（≤8）、title ≤15 字、items 2–4 条（每条 ≤20 字）、output ≤24 字；
+                  steps 的 label 非空且 ≤12 字、两端为不同模块 id。端点不合法的 step 不画、spans 全无效的条带
+                  横跨整行，照常渲染后由本项报错；modules 缺失/缺 id/id 重复属参数错误，直接退出 1。
   grayscale-safe  灰度打印安全：每个填充色与画布底色相对亮度差 ≥ 40/255，填充色与其上文字色
-                  ≥ 60/255，gantt 的阶段条与里程碑有可分辨描边。gantt 为硬性 FAIL 项（计入退出码）；
+                  ≥ 60/255，gantt 的阶段条与里程碑、route 的 objective/科学问题条带/output 框有可分辨描边。
+                  gantt / route 为硬性 FAIL 项（计入退出码）；
                   framework/flow 仅在 audit.txt 打一行「grayscale-safe: PASS/提示」
                   （提示 = 列出亮度差不足的颜色对），不影响退出码与渲染。
                   亮度用标准相对亮度公式（sRGB→线性→0.2126R+0.7152G+0.0722B），差值按 0–255 报告。
@@ -101,6 +129,14 @@ C_OUTPUT_FILL, C_OUTPUT_LINE = "#F3EEF9", "#8E6BB5"
 C_GANTT_DARK, C_GANTT_LIGHT = "#4477AA", "#B0C4DE"   # gantt 相邻阶段条交替填充（灰度亮度差明显）
 C_GANTT_LINE = "#2B3A4A"                              # 阶段条深色描边
 C_GMS_FILL, C_GMS_LINE = "#555555", "#1A1A1A"         # 里程碑菱形
+# route 专用：所有填充与白底亮度差 ≥ 40/255、与其上文字 ≥ 60/255（route 的 grayscale-safe 为硬性 FAIL）
+C_ROUTE_OBJ_FILL, C_ROUTE_OBJ_LINE = "#3A5F8A", "#2B3A4A"    # objective 通栏：深蓝底白字
+C_ROUTE_Q_FILL, C_ROUTE_Q_LINE = "#F6D5A8", "#C8A24A"        # 科学问题条带：橙色系
+C_ROUTE_MOD_FILL = "#DEE8F4"                                 # 模块容器
+C_ROUTE_OUT_FILL, C_ROUTE_OUT_LINE = "#4A78B5", "#2B3A4A"    # 模块 output：蓝底白字
+C_ROUTE_FOOT_FILL = "#D9E8D4"                                # footer 容器
+ROUTE_LABEL_MAX_W = 140                                      # 边标签单行最大宽，更长的折成两行，免得组间空隙过宽
+CIRCLED = "①②③④"                                           # 模块内工作项的步骤编号
 FONT_REGULAR = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
 FONT_BOLD = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
 
@@ -125,6 +161,7 @@ class El:
     rotated: bool = False           # 竖排标签
     pad: int = 0                    # 文字距框边（审计用）
     text_color: str = C_TEXT        # 文字颜色（gantt 深条上用白字，其余默认深色）
+    align_left: bool = False        # 强制左对齐（route 模块标题条；默认沿用工整居中/band 左对齐规则）
 
 
 @dataclass
@@ -266,6 +303,21 @@ def title_lines(text: str, font, max_w: float) -> list[str]:
     return wrap(text, font, max_w)
 
 
+def split_balanced(text: str, font, max_w: float) -> list[str]:
+    """超宽时折成两行并取最匀称的断点（避免折出孤字）；一行放得下或两行放不下则退回 wrap。"""
+    if text_w(font, text) <= max_w or len(text) < 2:
+        return wrap(text, font, max_w)
+    best = None
+    for i in range(1, len(text)):
+        a, b = text[:i].rstrip(), text[i:].lstrip()
+        wa, wb = text_w(font, a), text_w(font, b)
+        if wa <= max_w and wb <= max_w and a and b:
+            key = (abs(len(a) - len(b)), -min(len(a), len(b)))
+            if best is None or key < best[0]:
+                best = (key, [a, b])
+    return best[1] if best else wrap(text, font, max_w)
+
+
 # ---------------------------------------------------------------- 主类
 class Figure:
     def __init__(self, spec: dict):
@@ -318,6 +370,8 @@ class Figure:
             self._layout_flow()
         elif self.type == "gantt":
             self._layout_gantt()
+        elif self.type == "route":
+            self._layout_route()
         else:
             die(f"未知 type: {self.type}")
 
@@ -913,6 +967,306 @@ class Figure:
             y += row_h + 10
         return y
 
+    # ------------------------------------------------------------ route 布局
+    def _route_spec_check(self):
+        """route 专属审计（只看 spec）：返回 [(name, ok, msg), …]，布局与 _run_audit 共用。"""
+        sp = self.spec
+        out = []
+
+        def chk(name, bad):
+            out.append((name, not bad, "；".join(bad)))
+
+        obj = sp.get("objective")
+        chk("route-objective", [] if isinstance(obj, str) and 0 < len(obj) <= 40
+            else ["objective 需要 1–40 字" + (f"（现为 {len(obj)} 字）" if isinstance(obj, str) else "（缺失）")])
+        modules = sp.get("modules", [])
+        modules = modules if isinstance(modules, list) else []
+        mids = [m.get("id") for m in modules if isinstance(m, dict)]
+        bad = []
+        if len(modules) < 2:
+            bad.append("modules 需要 ≥2 个")
+        if len(modules) > 8:
+            bad.append(f"modules 超过 8 个（{len(modules)}）")
+        if len(set(mids)) != len(mids):
+            bad.append("模块 id 重复")
+        for i, m in enumerate(modules):
+            if not isinstance(m, dict):
+                bad.append(f"modules[{i}] 不是对象")
+                continue
+            mid = m.get("id", f"[{i}]")
+            if len(str(m.get("title", ""))) > 15:
+                bad.append(f"模块 {mid} title 超过 15 字")
+            items = m.get("items", [])
+            if not isinstance(items, list) or not 2 <= len(items) <= 4:
+                bad.append(f"模块 {mid} items 需要 2–4 条")
+            else:
+                bad += [f"模块 {mid} 第 {k + 1} 条 item 超过 20 字" for k, t in enumerate(items) if len(str(t)) > 20]
+            if len(str(m.get("output", ""))) > 24:
+                bad.append(f"模块 {mid} output 超过 24 字")
+        chk("route-modules", bad)
+        qs = sp.get("questions", [])
+        qs = qs if isinstance(qs, list) else []
+        bad = []
+        if not 2 <= len(qs) <= 3:
+            bad.append(f"questions 需要 2–3 个（现为 {len(qs)} 个）")
+        for i, q in enumerate(qs):
+            if not isinstance(q, dict):
+                bad.append(f"questions[{i}] 不是对象")
+                continue
+            qid = q.get("id", f"[{i}]")
+            if len(str(q.get("text", ""))) > 20:
+                bad.append(f"科学问题 {qid} text 超过 20 字")
+            spans = q.get("spans", [])
+            spans = spans if isinstance(spans, list) else []
+            if not spans:
+                bad.append(f"科学问题 {qid} 缺少 spans")
+            bad += [f"科学问题 {qid} 的 spans 引用了不存在的模块 {s}" for s in spans if s not in mids]
+        chk("route-questions", bad)
+        steps = sp.get("steps", [])
+        steps = steps if isinstance(steps, list) else []
+        bad = []
+        for i, s in enumerate(steps):
+            if not isinstance(s, list) or len(s) < 2:
+                bad.append(f"steps[{i}] 需为 [from, to, label]")
+                continue
+            label = s[2] if len(s) > 2 else ""
+            if not isinstance(label, str) or not label.strip():
+                bad.append(f"steps[{i}] 缺少 label")
+            elif len(label) > 12:
+                bad.append(f"steps[{i}] label 超过 12 字")
+            bad += [f"steps[{i}] 引用了不存在的模块 {e}" for e in s[:2] if e not in mids]
+            if s[0] == s[1]:
+                bad.append(f"steps[{i}] 两端相同")
+        chk("route-steps", bad)
+        return out
+
+    def _layout_route(self):
+        """研究技术路线图：objective 通栏 → 科学问题条带层 → 模块容器行（≤4 一行，5–8 两行）→ footer。"""
+        sp = self.spec
+        modules = sp.get("modules")
+        if not isinstance(modules, list) or not modules:
+            die("route 需要 modules 列表")
+        for m in modules:
+            if not isinstance(m, dict) or not isinstance(m.get("id"), str) or not m["id"]:
+                die("route 每个模块需要非空字符串 id")
+        if len(set(m["id"] for m in modules)) != len(modules):
+            die("route 模块 id 重复")
+        questions = sp.get("questions", [])
+        questions = questions if isinstance(questions, list) else []
+        for q in questions:
+            if not isinstance(q, dict) or not isinstance(q.get("id"), str) or not q["id"]:
+                die("route 每个科学问题需要非空字符串 id")
+        self.f_label_b = load_font(FS_LABEL, bold=True)
+        n = len(modules)
+        idx = {m["id"]: i for i, m in enumerate(modules)}
+        raw_steps = sp.get("steps", [])
+        steps = [s for s in (raw_steps if isinstance(raw_steps, list) else [])      # 端点不合法的 step 不画，由 route-steps 审计报错
+                 if isinstance(s, list) and len(s) >= 2 and s[0] in idx and s[1] in idx and s[0] != s[1]]
+        per_row = int(sp.get("per_row") or (n if n <= 4 else (n + 1) // 2))
+        per_row = max(min(4, max(1, per_row), n), (n + 1) // 2)                   # 每行 ≤4、至多两行
+        rows = (n + per_row - 1) // per_row
+        row_of = {mid: i // per_row for mid, i in idx.items()}
+
+        def is_arc(s):
+            return abs(idx[s[1]] - idx[s[0]]) > 1 and row_of[s[0]] == 0 and row_of[s[1]] == 0
+
+        self.r_labs = [split_balanced(s[2].strip(), self.f_label, ROUTE_LABEL_MAX_W)
+                       if len(s) > 2 and isinstance(s[2], str) and s[2].strip() else [] for s in steps]
+        lh_max = max((len(ls) for ls in self.r_labs), default=1) * (FS_LABEL + LINE_GAP) + 2 * LABEL_PAD
+        pitch = max(44, lh_max + 6)                                              # lane 层距：容得下最高的标签
+        self.r_pitch = pitch
+        n_arc = sum(1 for s in steps if is_arc(s))
+        n_gap = sum(1 for s in steps if not is_arc(s) and not (abs(idx[s[1]] - idx[s[0]]) == 1 and row_of[s[0]] == row_of[s[1]]))
+        GAP_X, GAP_Y = 84, max(140, 76 + pitch * n_gap)                          # 行间隙容得下 n_gap 条水平段与标签
+        for s, ls in zip(steps, self.r_labs):
+            if ls and abs(idx[s[1]] - idx[s[0]]) == 1 and row_of[s[0]] == row_of[s[1]]:
+                GAP_X = max(GAP_X, int(max(text_w(self.f_label, ln) for ln in ls)) + 2 * INNER_PAD + 8)
+        gx0, gx1 = PAD, W_LOGICAL - PAD
+        gw = (gx1 - gx0 - (min(n, per_row) - 1) * GAP_X) // min(n, per_row)
+        inner_w = gw - 2 * INNER_PAD
+        titles = [title_lines(str(m["title"]) if m.get("title") else m["id"], self.f_head, inner_w - 2 * INNER_PAD)
+                  for m in modules]
+        bar_h = max(FS_HEAD + 20, max(len(t) for t in titles) * (FS_HEAD + LINE_GAP) + 12)
+
+        def items_of(m):
+            return [str(t) for t in m["items"]] if isinstance(m.get("items"), list) else []
+
+        def out_lines(m):
+            return split_balanced(str(m["output"]), self.f_label, inner_w - 2 * LABEL_PAD) if m.get("output") else []
+
+        self.r_items = {m["id"]: [(f"{CIRCLED[k] if k < len(CIRCLED) else str(k + 1)} {t}",
+                                   split_balanced(f"{CIRCLED[k] if k < len(CIRCLED) else str(k + 1)} {t}", self.f_node,
+                                                  inner_w - 2 * INNER_PAD))                    # 超宽匀称折两行，不出孤字
+                                  for k, t in enumerate(items_of(m))] for m in modules}
+        ih = max((len(ls) * (FS_NODE + LINE_GAP) for v in self.r_items.values() for _, ls in v), default=0) + 2 * INNER_PAD
+        ohs = [len(ls) * (FS_LABEL + LINE_GAP) + 2 * LABEL_PAD for ls in (out_lines(m) for m in modules)]
+        gh = max(bar_h + INNER_PAD + len(items_of(m)) * ih + max(0, len(items_of(m)) - 1) * 10 + INNER_PAD
+                 + (INNER_PAD + ohs[i] if ohs[i] else 0) for i, m in enumerate(modules))       # 全行容器等高，条目框横向对齐
+        xpos = []
+        for i in range(n):                                                        # 每行居中
+            r, c = i // per_row, i % per_row
+            total = min(n - r * per_row, per_row) * gw + (min(n - r * per_row, per_row) - 1) * GAP_X
+            xpos.append(gx0 + (gx1 - gx0 - total) // 2 + c * (gw + GAP_X))
+
+        y = PAD
+        if sp.get("show_title") and sp.get("title"):
+            tw = text_w(self.f_title, sp["title"])
+            self._add("title", [(W_LOGICAL - tw) / 2 - 8, y, (W_LOGICAL + tw) / 2 + 8, y + FS_TITLE + 12], "title",
+                      sp["title"], font=self.f_title, fill="#FFFFFF", outline="#FFFFFF", inner_pad=0)
+            y += FS_TITLE + 28
+        obj = sp.get("objective")
+        if isinstance(obj, str) and obj:                                          # objective 通栏（缺失由 route-objective 审计报错）
+            lines = wrap(obj, self.f_head, gx1 - gx0 - 2 * INNER_PAD)
+            tlh = len(lines) * (FS_HEAD + LINE_GAP)
+            oh = tlh + 2 * INNER_PAD
+            self._add("objective", [gx0, y, gx1, y + oh], "band", fill=C_ROUTE_OBJ_FILL, outline=C_ROUTE_OBJ_LINE)
+            mw = max(text_w(self.f_head, ln) for ln in lines)
+            tx = gx0 + ((gx1 - gx0) - mw) / 2                                    # band 内文字按渲染器约定左对齐，故手动居中
+            el = self._add("objective_text", [tx - 2, y + INNER_PAD, tx + mw + 2, y + INNER_PAD + tlh],
+                           "head", obj, font=self.f_head, fill=C_ROUTE_OBJ_FILL, outline=C_ROUTE_OBJ_FILL,
+                           parent="objective", inner_pad=0)
+            el.lines, el.text_color = lines, "#FFFFFF"
+            y += oh + 28
+        levels = self._route_q_levels(questions, idx, xpos, gw)                   # 科学问题条带层
+        Q_PAD, Q_GAP = 10, 12
+        for lv in levels:
+            wrapped = [wrap(str(questions[qi].get("text", "")), self.f_label_b, x1 - x0 - 2 * INNER_PAD) for x0, x1, qi in lv]
+            lh = max(len(w) for w in wrapped) * (FS_LABEL + LINE_GAP)
+            bh = lh + 2 * Q_PAD
+            for (x0, x1, qi), w in zip(lv, wrapped):
+                qid = questions[qi]["id"]
+                self._add(qid, [x0, y, x1, y + bh], "band", fill=C_ROUTE_Q_FILL, outline=C_ROUTE_Q_LINE)
+                mw = max(text_w(self.f_label_b, ln) for ln in w)
+                el = self._add(f"{qid}_text", [x0 + INNER_PAD, y + (bh - lh) // 2, x0 + INNER_PAD + mw + 4, y + (bh - lh) // 2 + lh],
+                               "head", str(questions[qi].get("text", "")), font=self.f_label_b, fill=C_ROUTE_Q_FILL,
+                               outline=C_ROUTE_Q_FILL, parent=qid, inner_pad=0)
+                el.lines = w
+            y += bh + Q_GAP
+        if levels:
+            y += (36 if n_arc and lh_max > 38 else 24) - Q_GAP                    # 两行标签时条带与 arc lane 多留空
+        self.r_arc_y = y
+        lane_h = max(72, 22 + pitch * (n_arc - 1) + lh_max / 2) if n_arc else 0   # 顶部 arc lane：只在需要时预留
+        self.r_top = [y + lane_h + r * (gh + GAP_Y) for r in range(rows)]
+        for i, m in enumerate(modules):
+            self._route_module(m, xpos[i], self.r_top[i // per_row], gw, bar_h, ih, ohs[i], titles[i], gh, out_lines(m))
+        last_bottom = self.r_top[-1] + gh
+        self.y_after_groups = last_bottom
+        y2, _ = self._strip("footer", last_bottom + 60, C_ROUTE_FOOT_FILL, C_FOOT_LINE, "#FFFFFF", C_FOOT_LINE, "footer")
+        self.H = int(max(last_bottom, y2) + PAD)
+        self.r_idx, self.r_per_row, self.r_row_of, self.r_steps = idx, per_row, row_of, steps
+        self._route_steps()
+
+    def _route_q_levels(self, questions, idx, xpos, gw):
+        """科学问题条带分层：x 范围 = 所 spans 模块容器的范围；按区间着色分层，同层互不相交，
+        宽条带排上层、窄条带贴近模块（spans 相同的条带自然上下叠放）。返回 [[(x0, x1, 问题下标), …], …]。"""
+        spans = []
+        for qi, q in enumerate(questions):
+            ids = [s for s in q["spans"] if s in idx] if isinstance(q.get("spans"), list) else []
+            if not ids:
+                ids = list(idx)                                    # 兜底横跨整行（route-questions 审计会 FAIL）
+            spans.append((min(xpos[idx[s]] for s in ids), max(xpos[idx[s]] + gw for s in ids), qi))
+        spans.sort(key=lambda t: (t[0], -(t[1] - t[0])))
+        levels = []
+        for x0, x1, qi in spans:
+            for lv in levels:
+                if x0 >= lv["x1"] + 12:
+                    lv["q"].append((x0, x1, qi))
+                    lv["x1"] = x1
+                    break
+            else:
+                levels.append({"x1": x1, "q": [(x0, x1, qi)]})
+        return [lv["q"] for lv in levels]
+
+    def _route_module(self, m, x0, y, gw, bar_h, ih, out_h, tl, gh, olines):
+        """一个模块容器：标题条 + 带 ①②③ 步骤编号的工作项小框 + 底部蓝底白字 output 框（无 output 不画）。"""
+        mid = m["id"]
+        x1 = x0 + gw
+        self._add(mid, [x0, y, x1, y + gh], "group", fill=C_ROUTE_MOD_FILL, outline=C_GROUP_LINE)
+        self._add(f"{mid}_bar", [x0, y, x1, y + bar_h], "bar", fill=C_TITLEBAR, outline=C_GROUP_LINE, parent=mid)
+        tlh = len(tl) * (FS_HEAD + LINE_GAP)
+        tw = max(text_w(self.f_head, ln) for ln in tl)
+        el = self._add(f"{mid}_title", [x0 + INNER_PAD, y + (bar_h - tlh) // 2, x0 + INNER_PAD + tw + 4,
+                                        y + (bar_h - tlh) // 2 + tlh], "head", str(m.get("title", "")), font=self.f_head,
+                       fill=C_TITLEBAR, outline=C_TITLEBAR, parent=mid, inner_pad=0)
+        el.lines, el.align_left = tl, True
+        iy = y + bar_h + INNER_PAD
+        for k, (t, lines) in enumerate(self.r_items.get(mid, [])):
+            el = self._add(f"{mid}_item{k}", [x0 + INNER_PAD, iy, x1 - INNER_PAD, iy + ih], "item", t, font=self.f_node,
+                           fill=C_ITEM_FILL, outline=C_ITEM_LINE, parent=mid)
+            el.lines = lines
+            iy += ih + 10
+        if out_h:
+            oy = y + gh - INNER_PAD - out_h
+            el = self._add(f"{mid}_output", [x0 + INNER_PAD, oy, x1 - INNER_PAD, oy + out_h], "output", str(m["output"]),
+                           font=self.f_label, fill=C_ROUTE_OUT_FILL, outline=C_ROUTE_OUT_LINE, parent=mid, inner_pad=LABEL_PAD)
+            el.lines, el.text_color = olines, "#FFFFFF"
+
+    def _route_steps(self):
+        """模块间箭头：同行相邻走容器间空隙（标签在线上方）；第 0 行内非相邻走顶部 arc lane；
+        其余（跨行、非首行内非相邻）走行间隙，标签压在水平段上，多条自动分层错开。"""
+        idx, row_of, top, pitch = self.r_idx, self.r_row_of, self.r_top, self.r_pitch
+        arc_k = gap_k = 0
+        for s in self.r_steps:
+            src, dst = s[0], s[1]
+            E = Edge(src, dst, s[2].strip() if len(s) > 2 and isinstance(s[2], str) else "")
+            i, j = idx[src], idx[dst]
+            rs, rd = row_of[src], row_of[dst]
+            C = self._center
+            if abs(j - i) == 1 and rs == rd:
+                fwd = j > i
+                E.pts, E.route = [C(self.els[src], "right" if fwd else "left"), C(self.els[dst], "left" if fwd else "right")], "row"
+            elif rs == rd == 0:
+                ay = self.r_arc_y + 14 + pitch * arc_k
+                arc_k += 1
+                a, b = C(self.els[src], "top"), C(self.els[dst], "top")
+                E.pts, E.route = [a, (a[0], ay), (b[0], ay), b], "arc"
+            elif rd > rs:                                    # 向后跨行：下 → 目标行上方的间隙 → 上
+                gy = top[rd] - 64 - pitch * gap_k
+                gap_k += 1
+                a, b = C(self.els[src], "bottom"), C(self.els[dst], "top")
+                E.pts, E.route = [a, (a[0], gy), (b[0], gy), b], "elbow"
+            else:                                            # 同行非相邻（非首行）或向前跨行：上 → 源行上方的间隙 → 下
+                gy = top[rs] - 64 - pitch * gap_k
+                gap_k += 1
+                a, b = C(self.els[src], "top"), C(self.els[dst], "top" if rs == rd else "bottom")
+                E.pts, E.route = [a, (a[0], gy), (b[0], gy), b], "elbow"
+            self.edges.append(E)
+        self._route_labels()
+
+    def _route_labels(self):
+        """先定全部折线再放标签：单行宽 ≤ ROUTE_LABEL_MAX_W，更长的匀称折成两行；row 路由的标签在线上方，
+        其余压在水平段上（白底盖线）。标签沿自己的水平段滑动（优先中点），避开其他边的线段与已放标签。"""
+        f, todo = self.f_label, []
+        for k, E in enumerate(self.edges):
+            if not E.label:
+                continue
+            lines = self.r_labs[k]
+            lw = max(text_w(f, ln) for ln in lines) + 2 * LABEL_PAD
+            lh = len(lines) * (FS_LABEL + LINE_GAP) + 2 * LABEL_PAD
+            (xa, ya), (xb, _) = (E.pts[0], E.pts[-1]) if E.route == "row" else (E.pts[1], E.pts[2])
+            todo.append((abs(xb - xa), k, E, lines, lw, lh, xa, xb, ya))
+        todo.sort(key=lambda t: t[0])                         # 短线段先放：可挪余地小
+        for _, k, E, lines, lw, lh, xa, xb, ya in todo:
+            yc = ya - 2 - lh / 2 if E.route == "row" else ya
+            lo, hi = min(xa, xb) + lw / 2, max(xa, xb) - lw / 2        # 标签留在自己的线段范围内
+            mid = max(lo, min(hi, (xa + xb) / 2))
+            cands = [mid] + [mid + s * d for d in range(8, int(abs(hi - lo)) + 9, 8) for s in (1, -1) if lo <= mid + s * d <= hi]
+            xc = next((c for c in cands if not self._route_label_hits(E, [c - lw / 2, yc - lh / 2, c + lw / 2, yc + lh / 2])), mid)
+            el = self._add(f"label{k + 1}", [xc - lw / 2, yc - lh / 2, xc + lw / 2, yc + lh / 2], "label", E.label,
+                           font=f, fill=C_LABEL_BG, outline=C_LABEL_BG, inner_pad=LABEL_PAD)
+            el.lines = lines
+            E.label_el = el
+
+    def _route_label_hits(self, E, r) -> bool:
+        """候选标签框 r 是否压在别的边上，或与已放标签相交/间距不足 6px（自己的水平段不算）。"""
+        for F in self.edges:
+            if F is not E and any(seg_hits_rect(p, q, r) for p, q in zip(F.pts, F.pts[1:])):
+                return True
+            L = F.label_el
+            if F is not E and L is not None and (inter(L.rect, r) or gap_lt(L.rect, r, 6)):
+                return True
+        return False
+
     # ------------------------------------------------------------ 审计
     LAYER = {"group": "c", "band": "c", "footer": "c",
              "item": "x", "band_item": "x", "output": "x", "node": "x", "gbar": "x",
@@ -1020,7 +1374,12 @@ class Figure:
                     bad.append(f"「{v}」出现在 {el.id}")
         A.add("term-consistency", not bad, "；".join(bad))
 
-        # 10 grayscale-safe（gantt 硬性 FAIL；framework/flow 仅提示）
+        # route 专属：spec 形状与数量上限（与布局共用同一检查）
+        if self.type == "route":
+            for name, ok, msg in self._route_spec_check():
+                A.add(name, ok, msg)
+
+        # 10 grayscale-safe（gantt / route 硬性 FAIL；framework/flow 仅提示）
         self._audit_grayscale()
 
     PAINTED = {"band", "footer", "group", "lane_head", "bar", "item", "band_item", "output", "node", "label",
@@ -1028,7 +1387,8 @@ class Figure:
 
     def _audit_grayscale(self):
         """灰度打印安全：填充与底色亮度差 ≥40/255、填充与文字 ≥60/255、条带/容器有描边。
-        gantt 为硬性 FAIL 项；framework/flow 只在 audit.txt 打 PASS/提示行，不影响退出码。"""
+        gantt / route 为硬性 FAIL 项（route 的 objective、科学问题条带与 output 框也要有可分辨描边）；
+        framework/flow 只在 audit.txt 打 PASS/提示行，不影响退出码。"""
         A = self.audit
 
         def lum(hexcol):                 # 标准相对亮度：sRGB → 线性 → 加权求和，返回 0–1
@@ -1052,11 +1412,11 @@ class Figure:
                 if d1 < 60 and (el.fill, el.text_color) not in seen:
                     seen.add((el.fill, el.text_color))
                     bad.append(f"文字 {el.text_color} 与底 {el.fill} 亮度差 {d1:.0f} < 60")
-            if el.kind in ("gbar", "gms"):   # 条带/容器必须有可分辨的深色描边
-                d2 = abs(lum(el.fill) - lum(el.outline)) * 255 if el.outline else 0
+            if el.kind in ("gbar", "gms") or (self.type == "route" and el.kind in ("band", "output")):
+                d2 = abs(lum(el.fill) - lum(el.outline)) * 255 if el.outline else 0   # 条带/容器必须有可分辨的深色描边
                 if not el.outline or el.outline.upper() == el.fill.upper() or d2 < 8:
                     bad.append(f"{el.id} 缺少有效描边")
-        if self.type == "gantt":
+        if self.type in ("gantt", "route"):
             A.add("grayscale-safe", not bad, "；".join(bad))
         else:
             A.add("grayscale-safe", True, "PASS" if not bad else "提示：" + "；".join(bad))
@@ -1088,7 +1448,7 @@ class Figure:
             total = lh * len(el.lines)
             pad = getattr(el, "pad", INNER_PAD) * SCALE if el.kind in ("item", "band_item", "node", "output", "label") else 0
             ty = (y0 + y1) / 2 - total / 2
-            align_left = el.kind in ("head",) and el.parent in self.els and self.els[el.parent].kind in ("band", "footer")
+            align_left = el.align_left or (el.kind in ("head",) and el.parent in self.els and self.els[el.parent].kind in ("band", "footer"))
             for ln in el.lines:
                 tw = d.textlength(ln, font=el.font)
                 tx = x0 + pad if align_left else ((x0 + x1) / 2 - tw / 2)

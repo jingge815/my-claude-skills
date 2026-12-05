@@ -3,7 +3,8 @@
 
 用法：
     check_md.py <申请书.md> [--figs-dir <dir>] [--json <report.json>] [--quiet]
-                [--max-body <n>] [--allow C03,C04,C18] [--chain <csv>]
+                [--max-body <n>] [--allow C03,C04,C18] [--chain <csv>] [--structure legacy|nsfc2026]
+                [--style formula] [--spine <主线脉络.md>]
     --figs-dir   图片相对路径的备选根目录（默认：md 所在目录；先按 md 目录解析，再按 figs-dir）
     --json       把全部发现（check/level/line/message/evidence）与汇总计数写到该文件
     --quiet      不打印「通过」的检查项与 I 级提示行
@@ -13,37 +14,46 @@
     --structure  legacy（默认，兜底旧结构）| nsfc2026（三大块：风险/周期/研究目标节缺席时 C14/C15/C16 降为 I 级提示，
                  C16 改查「研究内容」块内的总目标句；NSFC 无模板默认走 nsfc2026，见 references/stage-4-format.md）
     --abstract-limit  摘要汉字上限（C19，默认 400 = NSFC 2026；模板另有规定时按格式说明传参）
+    --style      formula：启用 C12/C14/C15/C16 四项可选句式检查（默认不开，四项各只给一条 I 级提示）
+    --spine      主线脉络文件路径（如 02-主线脉络.md）：取『主线一句话：…』行为主线短语，统计其在正文非标题行的复现次数（记在 C17）；
+                 文件不存在或未找到该行时只给 I 级『未提供主线一句话，跳过』；不传则不检查
 
 输出：每条发现一行 ``[check] E<nn> L<line>: <message>``（E 错误 / W 警告 / I 提示），
 按检查项分组；末行 ``[check] 结果: 错误 N / 警告 M / 检查项 K``；退出码 1 当且仅当存在错误。
 
-检查项与规范对应（「验证点 N」= references/stage-6-verify.md 十条验证点；「通则 N」= references/writing-rules.md 全文通则；「原则 N」= SKILL.md 不可违背的原则）：
-    C01 禁词                验证点 2 重要性靠论述（禁自评断言）；通则 4 无出处起句
-    C02 政策直引计数         验证点 2（政策原文引文全篇不超过两处）；原则 6
-    C03 ASCII 框图           原则 12 图是画出来的；验证点 7
-    C04 图片存在与编号       验证点 8（每张图有编号与名称，全文连续编号）
-    C05 表格编号             验证点 8
-    C06 先文后图             验证点 8（正文先引称「如图N所示」再出现图表；引称不得指向不存在的编号）
-    C07 段首缩进             验证点 9；通则 2
-    C08 标题层级体例         通则 1（一、 → （一） → 1． → 1.1）
-    C09 字数双口径           通则 12（汉字按字符计，不含标题与图注；论证正文 / 全文双口径）
-    C10 引用首现顺序         通则 13；阶段 7「每轮重跑机械校验」的引用首现顺序与参考文献一致性
-    C11 口径一致             原则 7 口径唯一（论文篇数 / 原型套数 / 报告份数）
-    C12 分类命名一致         验证点 3 现状分类有逻辑（分类维度与量词一致）
+检查项与规范对应（「T1 清单第 N 条」= references/stage-6-verify.md 的 T1 硬门禁清单；「通则 N」= references/writing-rules.md 全文通则；「原则 N」= references/principles.md；「T3」= references/writing-formulas.md 可选句式）：
+    C01 禁词                T1 清单第 1 条真实性；通则 5（无出处起句）
+    C02 政策直引计数         原则 6（政策原文引文全篇不超过一处）
+    C03 ASCII 框图           原则 12 图是画出来的；T1 清单第 3 条
+    C04 图片存在与编号       T1 清单第 3 条（每张图有编号与名称，全文连续编号）
+    C05 表格编号             T1 清单第 3 条
+    C06 先文后图             T1 清单第 3 条（正文先引称「如图N所示」再出现图表；引称不得指向不存在的编号）
+    C07 段首缩进             通则 2；<!-- … --> 注释块不计
+    C08 标题层级体例         通则 1（## 一、 → ### （一） → #### 1． → ##### 1.1；报告正文等固定栏目不编号）
+    C09 字数双口径           通则 17（汉字按字符计，不含标题与图注；论证正文 / 全文双口径）；nsfc2026 另报三块字数占比（范本约 24 / 30 / 43，通则 18）
+    C10 引用首现顺序         writing-sections.md 参考文献（T1）；阶段 7「每轮重跑机械校验」的引用首现顺序与参考文献一致性
+    C11 口径一致             原则 7 口径唯一（论文篇数 / 原型套数 / 报告份数；专利 / 软著 / 标准 / 学生四类只在年度计划块外比）
+    C12 分类命名一致         T3 方法分类版现状（分类维度与量词一致）；可选句式检查，--style formula 启用
     C13 研究内容时态         原则 1 研究性重构；阶段 5 写作规范的时态要求（研究内容写拟开展）
-    C14 风险措辞             原则 10 风险写成可控可克服的
-    C15 周期段结构           writing-sections 研究周期（总起思路 + 分阶段）
-    C16 研究目标结构         通则 6 先总后分；writing-sections 研究目标（nsfc2026 模式查研究内容块内总目标句）
-    C17 术语一致             阶段 7 术语审查（同一概念全文用词唯一）
-    C18 图片分辨率           验证点 7；figures.md（版心 16cm，宽 ≥1400px）
-    C19 段落长度             通则 3（单段 ≤400 字，450 为硬上限；摘要 ≤400 字，NSFC 2026 默认）
+    C14 风险措辞             原则 10 风险写成可控可克服的；可选句式检查，--style formula 启用
+    C15 周期段结构           T3 研究周期四阶段版；可选句式检查，--style formula 启用
+    C16 研究目标结构         T3 研究目标总目标四句版；可选句式检查，--style formula 启用
+    C17 术语一致             阶段 7 术语审查（同一概念全文用词唯一）；--spine 时统计主线一句话复现次数
+    C18 图片分辨率           T1 清单第 3 条；figures.md（版心 16cm，宽 ≥1400px）
+    C19 段落长度             通则 3（单段 ≤400 字，450 为硬上限；摘要 ≤400 字，NSFC 2026 默认）；通则 10（单句 ≤100 字）
     C20 摘要位置             默认章节顺序（摘要单列，放在正文之前）；通则 1
     C21 AI 味措辞            原则 15 去 AI 味；通则 16（堆砌词 W 级、破折号上限、冒号+括号小标题句法）
-    C22 对应链               原则 2 一一对应；阶段 3 落盘 03-对应链.csv（前五列）、5b 回填后四列；CSV 缺失为 E
-                            （豁免时 --allow C22 并在质量自检说明）；九列非空、承诺类别合法、术语在正文可找到
+    C22 对应链               原则 2 一一对应；阶段 3 落盘 03-对应链.csv、5a/5b 回填；CSV 缺失为 E（豁免时 --allow C22 并在质量自检说明）；
+                            旧九列与新十一列表头均可用：各列非空、承诺类别合法、新表头左端类型 T/L、术语在正文可找到
+    C23 年度产出求和         原则 7 口径唯一；年度计划块内论文/专利/标准/学生各段之和须等于预期结果块的范围
+    C24 研究基础四小节       nsfc2026：研究基础块须含 可行性 / 工作条件 / 正在承担 / 完成国家自然科学基金 四小节（豁免 --allow C24）
+    C25 强调标记             只允许 {{b}}{{/b}}（蓝色加粗）与 {{u}}{{/u}}（下划线）；逐行配对，正文内汉字占比 蓝 >10% / 线 >8% 记 W
+    C26 官方提纲逐字保留     nsfc2026：（一）～（四）一级标题齐全，（一）（二）后括号提示逐字一致，报告正文说明句在位
+    C27 预算明细求和         预算块内科目行与『（n）…= N 万元』明细行之和、直接费用合计 ≈ 设备费+业务费+劳务费（W 级）
 
-本脚本只做可脚本化的「机械校验」；十条验证点的内容级审查与文字校对由审查员 / 校对员子 agent 按
+本脚本只做可脚本化的「机械校验」；T1 与 T2 两张清单的内容级审查与文字校对由审查员 / 校对员子 agent 按
 references/stage-6-verify.md 执行，主 agent 只看本脚本的退出码与子 agent 的落盘记录。
+<!-- 图规格 … --> 注释块（写手留给画图员的规格，见 stage-5-writing.md 图位约定）整体视为非正文，不参与任何文本检查。
 行号均为 md 文件的 1-based 行号。纯标准库；C18 在有 Pillow 时才检查像素宽度。
 """
 from __future__ import annotations
@@ -62,9 +72,12 @@ CHECKS: list[tuple[str, str]] = [
     ("C09", "字数双口径"), ("C10", "引用首现顺序"), ("C11", "口径一致"), ("C12", "分类命名一致"),
     ("C13", "研究内容时态"), ("C14", "风险措辞"), ("C15", "周期段结构"), ("C16", "研究目标结构"),
     ("C17", "术语一致"), ("C18", "图片分辨率"), ("C19", "段落长度"), ("C20", "摘要位置"),
-    ("C21", "AI 味措辞"), ("C22", "对应链"),
+    ("C21", "AI 味措辞"), ("C22", "对应链"), ("C23", "年度产出求和"), ("C24", "研究基础四小节"),
+    ("C25", "强调标记"), ("C26", "官方提纲逐字保留"), ("C27", "预算明细求和"),
 ]
 CHECK_TITLE = dict(CHECKS)
+STYLE_CHECKS = ("C12", "C14", "C15", "C16")   # 可选句式检查：--style formula 未开时各只给一条 I 级提示
+STYLE_HINT = "可选句式检查未启用，加 --style formula 启用"
 
 INDENT = "　　"
 CJK_RE = re.compile(r"[一-鿿]")
@@ -131,6 +144,8 @@ class Ctx:
     chain_path: Path | None = None        # 03-对应链.csv（C22；None 时用 md 同目录默认名）
     structure: str = "legacy"             # legacy 兜底旧结构 | nsfc2026 三大块（C14/C15/C16 缺节降级）
     abstract_limit: int = 400             # 摘要汉字上限（NSFC 2026 默认）
+    style: str = ""                       # "" 默认（C12/C14/C15/C16 只给 I 级提示）| formula 启用四项句式检查
+    spine_path: Path | None = None        # 主线脉络文件（C17；None = 未传 --spine，不检查）
 
     def section(self, keyword: str) -> tuple[int, int] | None:
         """`## ` 标题含 keyword 的节：返回 (首个正文行索引, 结束索引(不含))，0-based。"""
@@ -139,6 +154,16 @@ class Ctx:
                 end = next((j for j, l2, _ in self.headings if j > idx and l2 == 2), len(self.lines))
                 return idx + 1, end
         return None
+
+    def block(self, keywords: tuple[str, ...]) -> tuple[int, int] | None:
+        """标题文本含 keywords 任一者（任意层级）的块：到下一个同级或更高级标题前；多个命中取层级最浅、最早者。
+        返回 (首个正文行索引, 结束索引(不含))，0-based。"""
+        cands = [(lvl, idx) for idx, lvl, text in self.headings if any(k in text for k in keywords)]
+        if not cands:
+            return None
+        lvl, idx = min(cands)
+        end = next((j for j, l2, _ in self.headings if j > idx and l2 <= lvl), len(self.lines))
+        return idx + 1, end
 
     def paras_in(self, start: int, end: int) -> list[int]:
         return [i for i in self.para_indices if start <= i < end]
@@ -179,6 +204,7 @@ def build_ctx(lines: list[str], md_dir: Path, figs_dir: Path, pil: bool, max_bod
     kinds: list[str] = []
     in_code_flags: list[bool] = []
     in_code = False
+    in_comment = False
     fence_char = ""
     for line in lines:
         m = FENCE_RE.match(line)
@@ -196,6 +222,16 @@ def build_ctx(lines: list[str], md_dir: Path, figs_dir: Path, pil: bool, max_bod
                 kinds.append("code")
             continue
         in_code_flags.append(False)
+        if in_comment:                                   # <!-- 图规格 … --> 块：非正文，不参与任何文本检查
+            kinds.append("comment")
+            if "-->" in line:
+                in_comment = False
+            continue
+        if line.lstrip().startswith("<!--"):
+            kinds.append("comment")
+            if "-->" not in line:
+                in_comment = True
+            continue
         kinds.append(classify(line))
     ctx = Ctx(lines=lines, md_dir=md_dir, figs_dir=figs_dir, kinds=kinds, in_code=in_code_flags,
               in_ref=[False] * len(lines), pil=pil, max_body=max_body)
@@ -232,7 +268,7 @@ def build_ctx(lines: list[str], md_dir: Path, figs_dir: Path, pil: bool, max_bod
             img.caption_line = j + 1
             img.number = int(FIG_CAP_RE.match(lines[j]).group(1))
             occupied_caps.add(j)
-    ctx.body_indices = [i for i, k in enumerate(kinds) if k not in ("blank", "code", "fence", "quote", "ref") and not ctx.in_ref[i]]
+    ctx.body_indices = [i for i, k in enumerate(kinds) if k not in ("blank", "code", "fence", "quote", "ref", "comment") and not ctx.in_ref[i]]
     ctx.para_indices = [i for i, k in enumerate(kinds) if k == "para"]
     ctx.fig_caption_indices = [i for i, k in enumerate(kinds) if k == "figcap" and i not in occupied_caps]
     ctx.tab_caption_indices = [i for i, k in enumerate(kinds) if k == "tabcap"]
@@ -252,6 +288,31 @@ def collapse(check: str, hits: list[Finding]) -> list[Finding]:
     hidden = hits[MAX_SHOW:]
     level = "E" if any(f.level == "E" for f in hidden) else "W"
     return hits[:MAX_SHOW] + [Finding(check, level, None, f"…另有 {len(hidden)} 处同类问题")]
+
+
+def split_sentences(text: str) -> list[str]:
+    """按 。；！？ 与换行切句，丢弃空句。"""
+    return [s for s in re.split(r"[。；！？\n]", text) if s.strip()]
+
+
+def quant_ranges(sent: str, unit: str, with_or: bool = False) -> list[tuple[tuple[int, int], int]]:
+    """句内量词为 unit 的数字短语 → ([lo,hi], 数字起始位置)：『a-b〈unit〉』取 [a,b]，『n〈unit〉』取 [n,n]；
+    with_or 时另认『n 或 n-m〈unit〉』『n 或 m〈unit〉』（专利口径），整个短语取 [最小, 最大]。"""
+    alt = r"(?:或\s*(\d+)(?:\s*[-–~～至]\s*(\d+))?)?" if with_or else ""
+    out: list[tuple[tuple[int, int], int]] = []
+    for m in re.finditer(rf"(\d+)\s*{alt}(?:[-–~～至]\s*(\d+))?\s*{unit}", sent):
+        nums = [int(g) for g in m.groups() if g]
+        out.append(((min(nums), max(nums)), m.start()))
+    return out
+
+
+def rng_str(v: tuple[int, int]) -> str:
+    """[a,b] 写成 a–b；[n,n] 写成 n。"""
+    return f"{v[0]}–{v[1]}" if v[0] != v[1] else str(v[0])
+
+
+def add_ranges(vals: list[tuple[int, int]]) -> tuple[int, int]:
+    return sum(v[0] for v in vals), sum(v[1] for v in vals)
 
 
 # ---------------------------------------------------------------- C01 禁词
@@ -306,11 +367,11 @@ def check_c02(ctx: Ctx) -> list[Finding]:
     for i in ctx.body_indices:
         for m in POLICY_RE.finditer(ctx.lines[i]):
             hits.append((i + 1, m.group(0)))
-    out = [Finding("C02", "I", None, f"政策直接引用 {len(hits)} 处（上限 2 处）")]
-    if len(hits) > 2:
+    out = [Finding("C02", "I", None, f"政策直接引用 {len(hits)} 处（上限 1 处）")]
+    if len(hits) > 1:
         locs = "、".join(f"L{l}" for l, _ in hits)
-        out.append(Finding("C02", "W", hits[2][0], f"政策直接引用 {len(hits)} 处超过两处上限（{locs}）；政策只在问题收束处作一句佐证",
-                           clip(hits[2][1])))
+        out.append(Finding("C02", "W", hits[1][0], f"政策直接引用 {len(hits)} 处超过一处上限（{locs}）；政策只在研究意义第 1 段末作一句佐证（原则 6）",
+                           clip(hits[1][1])))
     return out
 
 
@@ -454,7 +515,7 @@ HEAD_STYLE = [
 ]
 EXPECTED_STYLE = {2: "一、", 3: "（一）", 4: "1．", 5: "1.1"}
 EXPECTED_MD = {2: "## 一、", 3: "### （一）", 4: "#### 1．", 5: "##### 1.1"}
-UNNUMBERED_OK = ("摘要", "参考文献", "附录")
+UNNUMBERED_OK = ("摘要", "参考文献", "附录", "报告正文")
 
 
 def head_style(text: str) -> str | None:
@@ -496,6 +557,7 @@ def check_c08(ctx: Ctx) -> list[Finding]:
 
 # ---------------------------------------------------------------- C09 字数双口径
 NON_BODY_KINDS = ("heading", "figcap", "tabcap", "table", "image", "quote", "code", "fence", "blank")
+RATIO_NAMES = ("立项依据", "研究内容", "研究基础")   # nsfc2026 三块字数占比（范本约 24 / 30 / 43）
 
 
 def check_c09(ctx: Ctx) -> list[Finding]:
@@ -507,6 +569,16 @@ def check_c09(ctx: Ctx) -> list[Finding]:
     out = [Finding("C09", "I", None, f"字数：论证正文 {body_chars} 字 / 全文 {full_chars} 字（汉字按字符计；论证正文 = 摘要至参考文献前，不含标题、图注、表格、图片行、引言、代码块）")]
     if ctx.max_body is not None and body_chars > ctx.max_body:
         out.append(Finding("C09", "W", None, f"论证正文 {body_chars} 字超过上限 {ctx.max_body} 字，须删 {body_chars - ctx.max_body} 字（不另起一段消化）"))
+    if ctx.structure == "nsfc2026":
+        counts = [ctx.block((name,)) for name in RATIO_NAMES]
+        if any(c is None for c in counts):
+            missing = "、".join(name for name, c in zip(RATIO_NAMES, counts) if c is None)
+            out.append(Finding("C09", "I", None, f"三块字数占比：缺『{missing}』块，跳过"))
+        else:
+            nums = [cjk_count("\n".join(ctx.lines[i] for i in range(*c))) for c in counts]
+            total = sum(nums)
+            pct = [round(n * 100 / total) if total else 0 for n in nums]
+            out.append(Finding("C09", "I", None, f"立项依据 {pct[0]}% / 研究内容 {pct[1]}% / 研究基础 {pct[2]}%（范本约 24 / 30 / 43；汉字 {nums[0]} / {nums[1]} / {nums[2]}）"))
     return out
 
 
@@ -560,6 +632,11 @@ def check_c10(ctx: Ctx) -> list[Finding]:
 
 # ---------------------------------------------------------------- C11 口径一致
 TOTAL_MARK = re.compile(r"合计|总计|累计|共计|总数|共\s*\d")
+PLAN_KEYS = ("年度研究计划", "研究计划", "进度安排", "年度计划")      # 年度计划块标题关键词（C11 新增四类、C23 共用）
+EXPECT_KEYS = ("预期研究结果", "预期成果", "研究成果", "预期结果")     # 预期结果块标题关键词（C23）
+# 新增四类口径 (名称, 数字前 8 字内须含的关键词, 量词, 是否认『N 或 N-M』形态)；分项数字在年度计划块内，块外才比一致性
+EXTRA_QUANTS = (("专利", ("专利",), "项", True), ("软著", ("软件著作权", "软著"), "项", False),
+                ("标准", ("标准",), "项", False), ("学生", ("研究生", "学生", "博士生", "硕士生"), "名", False))
 
 
 def _quant_hits(ctx: Ctx, unit: str) -> list[tuple[int, int, str]]:
@@ -576,6 +653,19 @@ def _quant_hits(ctx: Ctx, unit: str) -> list[tuple[int, int, str]]:
 
 def _lines_text(ls: list[int]) -> str:
     return "L" + " L".join(map(str, ls[:6])) + ("…" if len(ls) > 6 else "")
+
+
+def _scoped_hits(ctx: Ctx, exclude: tuple[int, int], keywords: tuple[str, ...], unit: str, with_or: bool) -> list[tuple[tuple[int, int], int]]:
+    """exclude=[start,end) 之外的正文行里，数字前 8 字内含 keywords 任一者的『数字+unit』：返回 ([lo,hi], 行号)。"""
+    hits: list[tuple[tuple[int, int], int]] = []
+    for i in ctx.body_indices:
+        if ctx.kinds[i] == "heading" or exclude[0] <= i < exclude[1]:
+            continue
+        for sent in split_sentences(ctx.lines[i]):
+            for v, pos in quant_ranges(sent, unit, with_or):
+                if any(k in sent[max(0, pos - 8):pos] for k in keywords):
+                    hits.append((v, i + 1))
+    return hits
 
 
 def check_c11(ctx: Ctx) -> list[Finding]:
@@ -625,6 +715,21 @@ def check_c11(ctx: Ctx) -> list[Finding]:
             items = [v for v, _, t in sec if not TOTAL_MARK.search(t) and v != head]
             if len(items) >= 2 and sum(items) != head:
                 out.append(Finding("C11", "W", None, f"成果节分项论文篇数之和 {'+'.join(map(str, items))}={sum(items)}，与合计 {head} 篇不一致"))
+    # 新增四类：年度计划块内的分项数字由 C23 求和核对，这里只比块外口径
+    plan = ctx.block(PLAN_KEYS)
+    for name, keys, unit, with_or in EXTRA_QUANTS:
+        hits = _scoped_hits(ctx, plan or (0, 0), keys, unit, with_or)
+        if not hits:
+            out.append(Finding("C11", "I", None, f"{name}：年度计划块外正文未出现『N {unit}』"))
+            continue
+        by_val: dict[tuple[int, int], list[int]] = {}
+        for v, l in hits:
+            by_val.setdefault(v, []).append(l)
+        if len(by_val) > 1:
+            desc = "、".join(f"{rng_str(v)} {unit}×{len(ls)}（{_lines_text(ls)}）" for v, ls in sorted(by_val.items()))
+            out.append(Finding("C11", "W", None, f"{name}出现 {len(by_val)} 种取值：{desc}；若为『合计 N / 分项』属正当，否则统一口径（原则 7）"))
+        else:
+            out.append(Finding("C11", "I", None, f"{name}：{rng_str(next(iter(by_val)))} {unit}（{len(hits)} 处）"))
     return out
 
 
@@ -685,9 +790,9 @@ SENT_END = "。；！？"
 
 def check_c13(ctx: Ctx) -> list[Finding]:
     out: list[Finding] = []
-    rng = ctx.section("研究内容")
+    rng = ctx.block(("研究内容",))   # 任意层级标题含“研究内容”的块（nsfc2026 下为 ### （二）研究内容）
     if rng is None:
-        return [Finding("C13", "W", None, "未检出『## 研究内容』节")]
+        return [Finding("C13", "W", None, "未检出研究内容块")]
     for i in ctx.paras_in(*rng):
         line = ctx.lines[i]
         for m in DONE_RE.finditer(line):
@@ -846,6 +951,30 @@ def check_c16(ctx: Ctx) -> list[Finding]:
 # ---------------------------------------------------------------- C17 术语一致
 TERM_GROUPS = [("软件栈", "系统栈", "系统", "平台"), ("原型", "原型系统", "样机"),
                ("语义等价", "等价性", "等价"), ("论文", "文章")]
+SPINE_LINE_RE = re.compile(r"^\s*[-*]?\s*主线一句话[：:]\s*(.+)$", re.M)   # 02-主线脉络.md 头部元信息行
+MD_MARK_RE = re.compile(r"[*_`]+")
+SPINE_MIN = 5                 # 主线一句话在正文非标题行的最少复现次数（spine.md）
+
+
+def spine_findings(ctx: Ctx) -> list[Finding]:
+    """--spine：读主线一句话，统计其在正文非标题行的复现次数。"""
+    path = ctx.spine_path
+    phrase: str | None = None
+    reason = f"{path} 不存在"
+    if path.is_file():
+        m = SPINE_LINE_RE.search(path.read_text(encoding="utf-8", errors="replace"))
+        reason = f"{path.name} 无『主线一句话：』行"
+        if m:
+            phrase = re.sub(r"\s+", "", MD_MARK_RE.sub("", m.group(1)))
+            if not phrase or phrase == "待定":   # spine.md：阶段 3 定轴前写「待定」
+                phrase, reason = None, f"{path.name} 的主线一句话仍为『待定』"
+    if phrase is None:
+        return [Finding("C17", "I", None, f"未提供主线一句话，跳过（{reason}）")]
+    n = sum(re.sub(r"\s+", "", ctx.lines[i]).count(phrase) for i in ctx.body_indices if ctx.kinds[i] != "heading")
+    out = [Finding("C17", "I", None, f"主线一句话复现 {n} 处（『{clip(phrase, 40)}』）")]
+    if n < SPINE_MIN:
+        out.append(Finding("C17", "I", None, f"复现不足 {SPINE_MIN} 处（摘要、现状导语、技术路线、创新首条、可行性首条至少各复现一次）"))
+    return out
 
 
 def check_c17(ctx: Ctx) -> list[Finding]:
@@ -860,6 +989,8 @@ def check_c17(ctx: Ctx) -> list[Finding]:
         if len(counts) >= 2:
             desc = "、".join(f"{t}×{c}" for t, c in sorted(counts.items(), key=lambda kv: -kv[1]))
             out.append(Finding("C17", "W", None, f"术语组『{'/'.join(group)}』出现 {len(counts)} 个词并用：{desc} — 请校对员确认是否指同一概念（同一概念全文用词唯一，由人裁定）"))
+    if ctx.spine_path is not None:
+        out.extend(spine_findings(ctx))
     return out
 
 
@@ -891,6 +1022,7 @@ def check_c18(ctx: Ctx) -> list[Finding]:
 # ---------------------------------------------------------------- C19 段落长度
 PARA_LIMIT = 450
 ABSTRACT_LIMIT = 400          # NSFC 2026 默认；--abstract-limit / ctx.abstract_limit 可覆盖（模板另有规定时）
+SENT_LIMIT = 100              # 单句汉字上限（通则 9 长句）
 
 
 def check_c19(ctx: Ctx) -> list[Finding]:
@@ -904,6 +1036,10 @@ def check_c19(ctx: Ctx) -> list[Finding]:
             continue
         if n > PARA_LIMIT:
             out.append(Finding("C19", "W", i + 1, f"段落 {n} 字，超过 {PARA_LIMIT} 字上限（写作规范单段 ≤400 字），拆分或压缩", clip(ctx.lines[i])))
+    hits = [Finding("C19", "W", i + 1, f"单句 {n} 字，超过 {SENT_LIMIT} 字上限（通则 9 长句：单句不超过 {SENT_LIMIT} 字或 3 个分句），拆句", clip(s, 40))
+            for i in ctx.body_indices if ctx.kinds[i] in ("para", "list")
+            for s in split_sentences(ctx.lines[i]) if (n := cjk_count(s)) > SENT_LIMIT]
+    out.extend(collapse("C19", hits))
     return out
 
 
@@ -979,7 +1115,13 @@ def check_c21(ctx: Ctx) -> list[Finding]:
 # ---------------------------------------------------------------- C22 对应链
 CHAIN_HEADER = ["不足ID", "传统方法原理", "不足表述", "科学问题成分", "本文方法机制",
                 "研究内容条目", "技术路线支撑", "成果条目", "承诺类别"]
+CHAIN_HEADER_V2 = ["行ID", "左端类型", "线索或不足表述", "难点", "科学问题成分", "本文方法机制",
+                   "研究内容条目", "方案或路线支撑", "目标或成果条目", "承诺类别", "前期基础支撑"]
+LEFT_TYPES = {"T": "线索", "L": "不足"}
 COMMIT_CATS = {"必交付主线", "审慎探索", "边界确认"}
+# 「术语在正文可找到」检查的列（按表头选）：旧九列查后三列，新十一列查科学问题成分与新表头的对应三列
+TERM_COLS = {tuple(CHAIN_HEADER): ("研究内容条目", "技术路线支撑", "成果条目"),
+             tuple(CHAIN_HEADER_V2): ("科学问题成分", "研究内容条目", "方案或路线支撑", "目标或成果条目")}
 TERM_RUN_RE = re.compile(r"[一-鿿A-Za-z0-9]+")
 
 
@@ -1003,38 +1145,267 @@ def check_c22(ctx: Ctx) -> list[Finding]:
     if len(data) <= 1:
         return [Finding("C22", "E", None, "03-对应链.csv 只有表头（或为空）：应有不足条数那么多的行")]
     header = [c.strip() for c in data[0]]
-    if header != CHAIN_HEADER:
+    if header not in (CHAIN_HEADER, CHAIN_HEADER_V2):
         return [Finding("C22", "E", None,
-                        f"对应链表头应为『{','.join(CHAIN_HEADER)}』，实际为『{','.join(header)}』")]
+                        f"对应链表头应为旧九列『{','.join(CHAIN_HEADER)}』或新十一列『{','.join(CHAIN_HEADER_V2)}』，实际为『{','.join(header)}』")]
+    is_v2 = header == CHAIN_HEADER_V2
     compact = re.sub(r"\s+", "", "".join(ctx.lines[i] for i in ctx.body_indices))
     out: list[Finding] = []
     seen: set[str] = set()
     for k, raw in enumerate(data[1:], start=2):  # CSV 行号（含表头计）
         row = [c.strip() for c in raw]
-        row += [""] * (len(CHAIN_HEADER) - len(row))
+        row += [""] * (len(header) - len(row))
         rid = row[0]
+        id_label = f"『{header[0]}』" if is_v2 else header[0]   # 新表头首列名为『行ID』，加引号避免与『第 k 行』连读
         if not rid:
-            out.append(Finding("C22", "E", None, f"对应链第 {k} 行不足ID为空"))
+            out.append(Finding("C22", "E", None, f"对应链第 {k} 行{id_label}为空"))
             continue
         if rid in seen:
-            out.append(Finding("C22", "E", None, f"对应链不足ID『{rid}』重复（一行一条不足）"))
+            dup = f"对应链『{rid}』重复（一行一条线索或不足）" if is_v2 else f"对应链{header[0]}『{rid}』重复（一行一条不足）"
+            out.append(Finding("C22", "E", None, dup))
         seen.add(rid)
-        for col, name in zip(row[1:], CHAIN_HEADER[1:]):
+        for col, name in zip(row[1:], header[1:]):
             if not col:
-                out.append(Finding("C22", "E", None, f"对应链『{rid}』的「{name}」为空（前五列阶段 3 填，后四列 5b 回填）"))
-        if row[8] and row[8] not in COMMIT_CATS:
-            out.append(Finding("C22", "E", None, f"对应链『{rid}』承诺类别『{row[8]}』不合法，应为 必交付主线/审慎探索/边界确认"))
-        for idx, name in ((5, "研究内容条目"), (6, "技术路线支撑"), (7, "成果条目")):
-            term = longest_term(row[idx])
+                hint = "十一列均须填写，难点可填『无』" if is_v2 else "前五列阶段 3 填，后四列 5b 回填"
+                out.append(Finding("C22", "E", None, f"对应链『{rid}』的「{name}」为空（{hint}）"))
+        if is_v2 and row[1] and row[1] not in LEFT_TYPES:
+            out.append(Finding("C22", "E", None, f"对应链『{rid}』左端类型『{row[1]}』不合法，应为 T（线索）或 L（不足）"))
+        commit = row[header.index("承诺类别")]
+        if commit and commit not in COMMIT_CATS:
+            out.append(Finding("C22", "E", None, f"对应链『{rid}』承诺类别『{commit}』不合法，应为 必交付主线/审慎探索/边界确认"))
+        for name in TERM_COLS[tuple(header)]:
+            term = longest_term(row[header.index(name)])
             if term and term not in compact:
                 out.append(Finding("C22", "E", None, f"对应链『{rid}』的「{name}」术语『{term}』未在正文出现，须与正文逐字一致"))
     if not out:
-        out = [Finding("C22", "I", None, f"对应链 {len(data) - 1} 行（不含表头），九列校验全部通过")]
+        out = [Finding("C22", "I", None, f"对应链 {len(data) - 1} 行（不含表头），{'十一' if is_v2 else '九'}列校验全部通过")]
+    return out
+
+
+# ---------------------------------------------------------------- C23 年度产出求和
+# 产出类别：(名称, 定位关键词, 句内须全部含有的关键词, 句内须含任一的关键词, 量词)
+OUTPUT_CATS = (("论文", ("论文",), ("论文", "篇"), (), "篇"),
+               ("专利", ("专利",), ("专利", "项"), ("申请", "授权"), "项"),
+               ("标准", ("标准",), ("标准", "项"), (), "项"),
+               ("学生", ("研究生", "学生"), ("名",), ("研究生", "学生"), "名"))
+
+
+def output_sentences(ctx: Ctx, rng: tuple[int, int] | None) -> dict[str, list[tuple[tuple[int, int], int, str]]]:
+    """块内各类别的产出句 → ([lo,hi], 行号, 句文本)。每句每类只取一个数字短语：定位关键词之后的第一个（一句并列多项产出时
+    『论文 6-8 篇，专利 2-3 项』各取各的），关键词之后没有则取全句第一个。"""
+    found: dict[str, list[tuple[tuple[int, int], int, str]]] = {name: [] for name, *_ in OUTPUT_CATS}
+    if rng is None:
+        return found
+    for i in range(*rng):
+        if ctx.kinds[i] in ("heading", "code", "fence"):
+            continue
+        for sent in split_sentences(ctx.lines[i]):
+            for name, anchors, all_of, any_of, unit in OUTPUT_CATS:
+                phrases = quant_ranges(sent, unit)
+                if not phrases or not all(k in sent for k in all_of) or (any_of and not any(k in sent for k in any_of)):
+                    continue
+                anchor = min((sent.find(k) for k in anchors if k in sent), default=-1)
+                v = next((v for v, pos in phrases if pos > anchor), phrases[0][0])
+                found[name].append((v, i + 1, sent.strip()))
+    return found
+
+
+def check_c23(ctx: Ctx) -> list[Finding]:
+    plan = ctx.block(PLAN_KEYS)
+    if plan is None:
+        return [Finding("C23", "I", None, f"未检出年度计划块（标题含 {'/'.join(PLAN_KEYS)} 任一），跳过")]
+    plan_sents = output_sentences(ctx, plan)
+    if not any(plan_sents.values()):
+        return [Finding("C23", "I", None, "年度计划块未检出分项产出，跳过")]
+    exp_sents = output_sentences(ctx, ctx.block(EXPECT_KEYS))
+    out: list[Finding] = []
+    for name, _, _, _, unit in OUTPUT_CATS:
+        if not plan_sents[name]:
+            continue
+        total = add_ranges([v for v, _, _ in plan_sents[name]])
+        plan_loc = _lines_text([l for _, l, _ in plan_sents[name]])
+        if not exp_sents[name]:
+            out.append(Finding("C23", "I", None, f"{name}：年度计划各段之和 {rng_str(total)} {unit}，预期结果块未检出该类别，跳过（{plan_loc}）"))
+            continue
+        exp = exp_sents[name][0][0]
+        note = ""
+        if len({v for v, _, _ in exp_sents[name]}) > 1:
+            note = f"；预期结果块出现多个取值（{'、'.join(rng_str(v) for v, _, _ in exp_sents[name])}），取第一个"
+        where = f"（年度计划 {plan_loc}；预期结果 L{exp_sents[name][0][1]}）{note}"
+        if total != exp:
+            out.append(Finding("C23", "E", None, f"{name}口径不一致（原则 7）：年度计划各段之和为 {rng_str(total)}，预期结果为 {rng_str(exp)}{where}"))
+        else:
+            out.append(Finding("C23", "I", None, f"{name}：年度计划各段之和 {rng_str(total)} {unit}，与预期结果 {rng_str(exp)} {unit} 一致{where}"))
+    return out
+
+
+# ---------------------------------------------------------------- C24 研究基础块四小节
+# nsfc2026 研究基础块须在位的小节：名称 → 满足任一元组即算在位（元组内关键词须全部出现）
+BASIS_SUBS = (("可行性", (("可行性",),)), ("工作条件", (("工作条件",),)), ("正在承担", (("正在承担",),)),
+              ("完成国家自然科学基金", (("完成国家自然科学基金",), ("完成", "基金"))))
+
+
+def check_c24(ctx: Ctx) -> list[Finding]:
+    if ctx.structure != "nsfc2026":
+        return [Finding("C24", "I", None, "非 nsfc2026，跳过")]
+    rng = ctx.block(("研究基础",))
+    if rng is None:
+        return [Finding("C24", "E", None, "未检出研究基础块（标题含『研究基础』）；nsfc2026 须含 可行性 / 工作条件 / 正在承担 / 完成国家自然科学基金 四小节")]
+    compact = re.sub(r"\s+", "", "\n".join(ctx.lines[i] for i in range(*rng)))
+    missing = [name for name, alts in BASIS_SUBS if not any(all(k in compact for k in alt) for alt in alts)]
+    if missing:
+        return [Finding("C24", "E", None, f"研究基础块缺小节：{'、'.join(missing)}（块内去空白后须出现该小节标题或其关键词）；"
+                                          f"如确属豁免（例如模板模式下官方小节在模板 docx 内）用 --allow C24 并在质量自检说明")]
+    return [Finding("C24", "I", None, "研究基础块四小节齐全：可行性 / 工作条件 / 正在承担 / 完成国家自然科学基金")]
+
+
+# ---------------------------------------------------------------- C25 强调标记
+MARK_RE = re.compile(r"\{\{[^{}]*\}\}")
+LEGAL_MARKS = {"{{b}}": "b", "{{/b}}": "b", "{{u}}": "u", "{{/u}}": "u"}   # b=蓝色加粗 u=下划线
+MARK_NAMES = {"b": "蓝色加粗", "u": "下划线"}
+MARK_LIMITS = {"b": 0.10, "u": 0.08}       # 标记内汉字占正文汉字的比例上限
+C25_BODY_KINDS = ("para", "list", "image")  # 正文口径：不含标题、图注、表格、代码块
+
+
+def check_c25(ctx: Ctx) -> list[Finding]:
+    errors: list[Finding] = []
+    pairs = {"b": 0, "u": 0}
+    inner_cjk = {"b": 0, "u": 0}
+    body_cjk = 0
+    seen_any = False
+    for i, line in enumerate(ctx.lines):
+        if ctx.in_code[i]:
+            continue
+        in_body = ctx.kinds[i] in C25_BODY_KINDS and not ctx.in_ref[i]
+        if in_body:
+            body_cjk += cjk_count(line)
+        open_end = {"b": None, "u": None}   # 已开启标记的结束列；行首一律视为未开启
+        for m in MARK_RE.finditer(line):
+            seen_any = True
+            mark = m.group(0)
+            if mark not in LEGAL_MARKS:
+                errors.append(Finding("C25", "E", i + 1, f"未知强调标记『{mark}』，合法标记只有 {{{{b}}}} {{{{/b}}}}（蓝色加粗）与 {{{{u}}}} {{{{/u}}}}（下划线）", clip(line)))
+                continue
+            kind = LEGAL_MARKS[mark]
+            if mark.startswith("{{/"):
+                if open_end[kind] is None:
+                    errors.append(Finding("C25", "E", i + 1, f"强调标记 {mark} 未开启就关闭（每行从闭合状态起，先 {{{{{kind}}}}} 再 {{{{/{kind}}}}}）", clip(line)))
+                    continue
+                pairs[kind] += 1
+                if in_body:
+                    inner_cjk[kind] += cjk_count(line[open_end[kind]:m.start()])
+                open_end[kind] = None
+            elif open_end[kind] is not None:
+                errors.append(Finding("C25", "E", i + 1, f"强调标记 {mark} 重复开启（上一个 {{{{{kind}}}}} 尚未闭合）", clip(line)))
+            else:
+                open_end[kind] = m.end()
+        for kind in ("b", "u"):
+            if open_end[kind] is not None:
+                errors.append(Finding("C25", "E", i + 1, f"行末有未闭合的强调标记：{{{{{kind}}}}} 之后没有 {{{{/{kind}}}}}（标记不得跨行）", clip(line)))
+    if not seen_any:
+        return [Finding("C25", "I", None, "未使用强调标记")]
+    out: list[Finding] = list(errors)
+    for kind in ("b", "u"):
+        if body_cjk and inner_cjk[kind] / body_cjk > MARK_LIMITS[kind]:
+            out.append(Finding("C25", "W", None, f"{MARK_NAMES[kind]}内汉字 {inner_cjk[kind]} 字，占正文 {inner_cjk[kind] / body_cjk:.1%}，超过 {MARK_LIMITS[kind]:.0%} 上限；强调只留给关键结论"))
+    out.append(Finding("C25", "I", None, f"蓝色加粗 {pairs['b']} 处，下划线 {pairs['u']} 处"))
+    return out
+
+
+# ---------------------------------------------------------------- C26 官方提纲标题与提示逐字保留
+OUTLINE_HEADS = ("（一）立项依据", "（二）研究内容", "（三）研究基础", "（四）其他需要说明")
+OUTLINE_HINTS = {"（一）立项依据": "（为什么要开展此项研究，研究的科学技术价值如何）",
+                 "（二）研究内容": "（提纲不做限制，请按照研究工作的自身逻辑撰写。应提炼出特色与创新点、年度研究计划）"}
+OUTLINE_NOTICE = "请勿删除或改动下述提纲标题及括号中的文字"
+HALF2FULL = str.maketrans({"(": "（", ")": "）", ":": "：", ",": "，", ";": "；"})
+
+
+def norm_outline(text: str) -> str:
+    """提纲规范比较前的归一化：去全部空白，半角 ( ) : , ; 换全角。"""
+    return re.sub(r"\s+", "", text).translate(HALF2FULL)
+
+
+def check_c26(ctx: Ctx) -> list[Finding]:
+    if ctx.structure != "nsfc2026":
+        return [Finding("C26", "I", None, "非 nsfc2026，跳过")]
+    out: list[Finding] = []
+    for head in OUTLINE_HEADS:
+        idx = next((idx for idx, _, text in ctx.headings if norm_outline(text).startswith(norm_outline(head))), None)
+        if idx is None:
+            out.append(Finding("C26", "E", None, f"缺官方一级标题『{head}』（标题去空白后须等于或以之为开头；官方提纲标题一个字不改）"))
+            continue
+        if head not in OUTLINE_HINTS:
+            continue
+        expect = OUTLINE_HINTS[head]
+        j = idx + 1
+        while j < len(ctx.lines) and not ctx.lines[j].strip():
+            j += 1
+        actual = norm_outline(ctx.lines[j]) if j < len(ctx.lines) else ""
+        if not actual.startswith("（"):
+            out.append(Finding("C26", "E", idx + 1, f"『{head}』标题后缺官方括号提示行，应为『{expect}』", clip(ctx.lines[j]) if j < len(ctx.lines) else ""))
+        elif actual != norm_outline(expect):
+            out.append(Finding("C26", "W", j + 1, f"『{head}』后的括号提示与官方不一致：期望『{expect}』，实际『{clip(ctx.lines[j].strip(), 70)}』", ctx.lines[j].strip()))
+    if norm_outline(OUTLINE_NOTICE) not in norm_outline("\n".join(ctx.lines)):
+        out.append(Finding("C26", "W", None, f"正文说明句缺失，模板模式下可忽略：全文未找到『{OUTLINE_NOTICE}』"))
+    if not out:
+        out = [Finding("C26", "I", None, "官方提纲四个一级标题、（一）（二）括号提示与正文说明句均逐字在位")]
+    return out
+
+
+# ---------------------------------------------------------------- C27 预算明细求和
+BUDGET_KEYS = ("预算", "经费")
+SUBJECT_RE = re.compile(r"^\s*(\d+(?:\.\d+)+)\s*[^\n]*?[：:]\s*(\d+(?:\.\d+)?)\s*万元")
+# 规格原文为 ^[（(]…；段首缩进（C07）是体例，放行前导空白
+DETAIL_RE = re.compile(r"^\s*[（(]\d+[)）].*=\s*(\d+(?:\.\d+)?)\s*万元")
+BUDGET_TOTALS = ("直接费用合计", "设备费", "业务费", "劳务费")
+DETAIL_TOL = 0.02     # 明细之和与科目值的容差（万元）
+TOTAL_TOL = 0.005     # 合计与三项之和的容差（万元）
+
+
+def check_c27(ctx: Ctx) -> list[Finding]:
+    rng = ctx.block(BUDGET_KEYS)
+    if rng is None:
+        return [Finding("C27", "I", None, "未检出预算说明，跳过")]
+    lines = [(i, ctx.lines[i]) for i in range(*rng)]
+    out: list[Finding] = []
+    # 明细求和：科目行之后、下一个科目行或标题之前的『（n）…= N 万元』行求和
+    subjects = [(i, m) for i, line in lines if "=" not in line for m in [SUBJECT_RE.match(line)] if m]
+    n_checked = 0
+    for n, (i, m) in enumerate(subjects):
+        stop = subjects[n + 1][0] if n + 1 < len(subjects) else rng[1]
+        details = []
+        for j in range(i + 1, stop):
+            if ctx.kinds[j] == "heading":
+                break
+            d = DETAIL_RE.match(ctx.lines[j])
+            if d:
+                details.append(float(d.group(1)))
+        if not details:
+            continue
+        n_checked += 1
+        amount = float(m.group(2))
+        detail_sum = round(sum(details), 4)
+        if abs(detail_sum - amount) > DETAIL_TOL:
+            out.append(Finding("C27", "W", i + 1, f"科目『{clip(ctx.lines[i].strip(), 30)}』的 {len(details)} 条明细之和为 {detail_sum:.2f} 万元，与科目值 {amount:.2f} 万元 相差 {abs(detail_sum - amount):.2f} 万元（> {DETAIL_TOL}）",
+                               " + ".join(f"{d:g}" for d in details) + f" = {detail_sum:.2f}"))
+    # 总表求和：关键词后紧跟的小数取值；四者齐全时校验 合计 ≈ 设备费 + 业务费 + 劳务费
+    vals: dict[str, float] = {}
+    for key in BUDGET_TOTALS:
+        m = next((m for _, line in lines for m in [re.search(re.escape(key) + r"[^\d一-鿿]{0,12}?(\d+\.\d+)", line)] if m), None)
+        if m:
+            vals[key] = float(m.group(1))
+    if len(vals) == len(BUDGET_TOTALS):
+        part = round(vals["设备费"] + vals["业务费"] + vals["劳务费"], 4)
+        if abs(part - vals["直接费用合计"]) > TOTAL_TOL:
+            out.append(Finding("C27", "W", None, f"直接费用合计 {vals['直接费用合计']:.2f} 万元 ≠ 设备费 {vals['设备费']:.2f} + 业务费 {vals['业务费']:.2f} + 劳务费 {vals['劳务费']:.2f} = {part:.2f} 万元（容差 {TOTAL_TOL}）"))
+    if not out:
+        total_note = "；直接费用合计 = 设备费 + 业务费 + 劳务费，一致" if len(vals) == len(BUDGET_TOTALS) else ""
+        out = [Finding("C27", "I", None, f"预算明细求和：{n_checked} 个带明细的科目全部一致{total_note}")]
     return out
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="check_md.py", description="申请书 markdown 机械校验 C01–C22")
+    ap = argparse.ArgumentParser(prog="check_md.py", description="申请书 markdown 机械校验 C01–C27")
     ap.add_argument("md", help="申请书 markdown 文件")
     ap.add_argument("--figs-dir", default=None, help="图片相对路径的备选根目录（默认 md 所在目录）")
     ap.add_argument("--json", dest="json_out", default=None, help="把全部发现写到该 JSON 文件")
@@ -1045,6 +1416,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--structure", choices=["legacy", "nsfc2026"], default="legacy",
                     help="legacy=兜底旧结构（默认）；nsfc2026=三大块（风险/周期/研究目标节缺席时 C14/C15/C16 降为提示，C16 改查研究内容块）")
     ap.add_argument("--abstract-limit", type=int, default=400, help="摘要汉字上限（默认 400 = NSFC 2026）")
+    ap.add_argument("--style", choices=["formula"], default=None,
+                    help="formula=启用 C12/C14/C15/C16 四项可选句式检查（默认不开：四项各只给一条 I 级提示，不跑原逻辑）")
+    ap.add_argument("--spine", dest="spine", default=None,
+                    help="主线脉络文件路径（如 02-主线脉络.md）：取『主线一句话：…』行，统计其在正文非标题行的复现次数（记在 C17）")
     args = ap.parse_args(argv)
 
     md_path = Path(args.md)
@@ -1064,9 +1439,14 @@ def main(argv: list[str] | None = None) -> int:
     ctx.chain_path = Path(args.chain).resolve() if args.chain else None
     ctx.structure = args.structure
     ctx.abstract_limit = args.abstract_limit
+    ctx.style = args.style or ""
+    ctx.spine_path = Path(args.spine).resolve() if args.spine else None
 
     findings: list[Finding] = []
     for code, _ in CHECKS:
+        if code in STYLE_CHECKS and ctx.style != "formula":
+            findings.append(Finding(code, "I", None, STYLE_HINT))
+            continue
         func = globals()[f"check_{code.lower()}"]
         try:
             findings.extend(func(ctx))

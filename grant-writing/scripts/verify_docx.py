@@ -6,8 +6,10 @@
   --json PATH       另写 JSON 报告（findings / checks / 计数）
 
 md 方言（与 build_docx.py 逐条一致）: # 标题 / ## ### #### #####（###### 按四级）节标题 / 　　正文 /
-![](path) 插图 / 图N 题名 图题 / 表N 题名 + | a | b | 表格 / [n] 参考文献 / > 灰色说明段 /
-``` 代码块（逐行成段）/ --- 分隔线忽略 / 1. - 条目按正文 / **加粗** *斜体* `代码`（标记剥离留文字）。
+![](path) 插图 / 图N 题名 图题（其后紧跟的（a）/(a) 子图注续行并入图题再比）/ 表N 题名 + | a | b | 表格 /
+[n] 参考文献 / > 灰色说明段 / 标题后紧跟的（…）括号行 = 官方提纲提示行 /
+``` 代码块（逐行成段）/ --- 分隔线忽略 / 1. - 条目按正文 / **加粗** *斜体* `代码`（标记剥离留文字）/
+{{b}}…{{/b}} {{u}}…{{/u}}（记号剥离留文字，样式由 V16/V17 单独核）。
 比较时去掉全部空白（含 U+3000）、统一引号“”→" 后逐块比对，标点保留。
 
 检查项（E=错误必须修复，W=警告需人工确认）:
@@ -25,6 +27,10 @@ md 方言（与 build_docx.py 逐条一致）: # 标题 / ## ### #### #####（##
   V12 eastAsia 字体(W)  正文 run 须设 w:rFonts@w:eastAsia
   V13 图片有效 DPI(W)   像素宽/显示宽 < 110dpi 报警
   V14 文档可打开(E)     zip 完整、python-docx 可加载且有段落
+  V15 标记残留(E)       docx 正文（代码块除外）不得含字面 {{b}} {{u}} {{/b}} {{/u}}
+  V16 蓝色加粗标记(E)   md 每个 {{b}}…{{/b}} 段在 docx 中对应连续 run 均为颜色 0070C0 且加粗
+  V17 下划线标记(E)     md 每个 {{u}}…{{/u}} 段在 docx 中对应连续 run 均带下划线
+  V18 提示行样式(E)     md 每个标题后紧跟的括号提示行，docx 对应段首 run 为斜体且颜色 0070C0
 
 build/verify 分离：构建脚本只生成，本校验脚本作为每轮修订后的回归检查。
 段落编号「第k段」= doc.paragraphs[k-1]（含空段，1 起）。退出码: 有错误 1，否则 0；文件不存在 2。
@@ -46,7 +52,13 @@ from lxml import etree
 from PIL import Image
 
 # ---- md 方言：正则与 build_docx.py 保持一致，保证期望块与构建器的切分完全相同 ----
-INLINE_RE = re.compile(r"\*\*(.+?)\*\*|(?<![A-Za-z0-9*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\*)|`([^`\n]*)`")
+TOK_RE = re.compile(r"\*\*|(?<![A-Za-z0-9*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\*)|`([^`\n]*)`")
+MARK_RE = re.compile(r"(\{\{/?[bu]\}\})")     # 捕获组：split 时保留记号本身
+MARK_B_RE = re.compile(r"\{\{b\}\}(.*?)\{\{/b\}\}")
+MARK_U_RE = re.compile(r"\{\{u\}\}(.*?)\{\{/u\}\}")
+HINT_RE = re.compile(r"^（.*）$")                 # 官方提纲提示行：整行被全角括号包裹
+HINT_MAX = 80
+SUBCAP_RE = re.compile(r"^[（(][A-Za-z][)）]")     # 多子图图注续行：（a）/(a) 开头
 IMG_RE = re.compile(r"^!\[[^\]]*\]\(\s*([^)\s]+)(?:\s+\"[^\"]*\")?\s*\)$")
 HEAD_RE = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
 REF_RE = re.compile(r"^\[(\d+)\]\s*\S")
@@ -56,9 +68,11 @@ HR_RE = re.compile(r"^(?:-{3,}|\*{3,}|_{3,})$")
 CITE_RE = re.compile(r"\[(\d+(?:\s*[,，]\s*\d+|\s*[-–]\s*\d+)*)\]")
 EMU_PER_CM, EMU_PER_TWIP = 360000, 635
 MAX_IMG_H_EMU = 22 * EMU_PER_CM
+BLUE_HEX = "0070C0"
 HEAD_PT = {"title": 16, "h1": 14, "h2": 12, "h3": 12, "h4": 12}   # 半点 = pt×2
 HEAD_NAME = {"title": "文档标题", "h1": "## 节标题", "h2": "### 小节标题", "h3": "#### 标题", "h4": "##### 标题"}
-KIND_NAME = {"p": "正文", "caption": "题注", "note": "说明", "code": "代码", "ref": "文献", "cell": "表格单元格"}
+KIND_NAME = {"p": "正文", "caption": "题注", "note": "说明", "code": "代码", "ref": "文献", "cell": "表格单元格",
+             "hint": "官方提纲提示"}
 PPR_ORDER = ("keepNext keepLines pageBreakBefore framePr widowControl numPr suppressLineNumbers pBdr shd tabs "
              "suppressAutoHyphens kinsoku wordWrap overflowPunct topLinePunct autoSpaceDE autoSpaceDN bidi "
              "adjustRightInd snapToGrid spacing ind contextualSpacing mirrorIndents suppressOverlap jc "
@@ -70,6 +84,7 @@ CHECK_NAMES = {
     "V01": "段落逐段一致", "V02": "图片数量", "V03": "图片行距", "V04": "图片尺寸", "V05": "图片居中",
     "V06": "表格", "V07": "参考文献", "V08": "首行缩进", "V09": "标题字体", "V10": "pPr 子元素顺序",
     "V11": "引用首现顺序", "V12": "字体 eastAsia", "V13": "图片有效 DPI", "V14": "文档可打开",
+    "V15": "标记残留", "V16": "蓝色加粗标记", "V17": "下划线标记", "V18": "提示行样式",
 }
 
 
@@ -125,9 +140,42 @@ def local(tag) -> str:
 
 
 # ---------------------------------------------------------------- md 解析 → 期望块
+def _tokens(s: str) -> list[tuple[str, str]]:
+    """与构建器 _tokens 一致：{{…}} 记号先作硬边界切分，段内再识别 **、*斜体*、`代码`；
+    kind ∈ text / ** / it / code / b / eb / u / eu。"""
+    toks = []
+    for k, piece in enumerate(MARK_RE.split(s)):
+        if k % 2:
+            toks.append(({"{{b}}": "b", "{{u}}": "u", "{{/b}}": "eb", "{{/u}}": "eu"}[piece], piece))
+            continue
+        pos = 0
+        for m in TOK_RE.finditer(piece):
+            if m.start() > pos:
+                toks.append(("text", piece[pos:m.start()]))
+            if m.group(0) == "**":
+                toks.append(("**", m.group(0)))
+            else:
+                toks.append(("it" if m.group(1) is not None else "code", m.group(1) or m.group(2)))
+            pos = m.end()
+        if pos < len(piece):
+            toks.append(("text", piece[pos:]))
+    return toks
+
+
 def strip_inline(s: str) -> str:
-    """与构建器 add_rich 一致：**加粗** → 文字；*斜体*、`代码` → 剥离标记保留文字。"""
-    return INLINE_RE.sub(lambda m: m.group(1) or m.group(2) or m.group(3) or "", s)
+    """与构建器 add_rich 的文本输出一致：**加粗**、{{b}}/{{u}} 记号剥离；*斜体*、`代码` 剥离标记保留文字；
+    落单的 ** 与构建器一样按字面保留。"""
+    toks = _tokens(s)
+    last_bb = max((k for k, (kind, _) in enumerate(toks) if kind == "**"), default=-1)
+    stars, out = False, []
+    for k, (kind, val) in enumerate(toks):
+        if kind in ("text", "it", "code"):
+            out.append(val)
+        elif kind == "**" and (stars or k < last_bb):
+            stars = not stars
+        elif kind == "**":
+            out.append(val)
+    return "".join(out)
 
 
 def split_row(row: str) -> list[str]:
@@ -140,13 +188,14 @@ def is_sep(s: str) -> bool:
 
 def parse_md(md_path: Path) -> list[tuple[str, object]]:
     """与构建器同样的规则把 md 切成期望块序列: (kind, text|path|rows)，kind ∈
-    title/h1..h4/p/img/caption/table/ref/note/code。列表条目按正文(p)处理，与构建器一致。"""
+    title/h1..h4/p/img/caption/table/ref/note/code/hint。列表条目按正文(p)处理，与构建器一致。"""
     lines = md_path.read_text(encoding="utf-8-sig").splitlines()
     blocks: list[tuple[str, object]] = []
-    in_code, i = False, 0
+    in_code, after_heading, i = False, False, 0
     while i < len(lines):
         line = lines[i].rstrip()
         s = line.strip()
+        after_heading, follows_heading = False, after_heading   # 空行/围栏/任何非标题行都会重置
         if FENCE_RE.match(line):                                # 代码块围栏
             in_code = not in_code
         elif in_code:                                           # 代码块逐行成段（空行被构建器渲染为空段，忽略）
@@ -158,11 +207,18 @@ def parse_md(md_path: Path) -> list[tuple[str, object]]:
             lv = len(m.group(1))
             text = strip_inline(re.sub(r"\s+#+$", "", m.group(2)).strip())
             blocks.append(("title", text) if lv == 1 else (f"h{min(lv - 2, 3) + 1}", text))
+            after_heading = True
         elif s.startswith(">"):
             blocks.append(("note", strip_inline(s[1:].strip())))
         elif m := IMG_RE.match(s):
             blocks.append(("img", m.group(1)))
         elif CAP_RE.match(s) and not line.startswith((" ", "\t", "　")) and not s.endswith(("。", "；", "，")):
+            if CAP_RE.match(s).group(1) == "图":               # 多子图图注续行并入图题，与构建器一致
+                k = i + 1
+                while k < len(lines) and SUBCAP_RE.match(lines[k].strip()):
+                    k += 1
+                s = " ".join([s] + [lines[t].strip() for t in range(i + 1, k)])
+                i = k - 1
             blocks.append(("caption", strip_inline(s)))
         elif s.startswith("|"):
             if i + 1 < len(lines) and is_sep(lines[i + 1].strip()):
@@ -177,6 +233,8 @@ def parse_md(md_path: Path) -> list[tuple[str, object]]:
                 blocks.append(("p", strip_inline(s)))          # 缺分隔行：构建器按正文渲染
         elif REF_RE.match(s):
             blocks.append(("ref", strip_inline(s)))
+        elif follows_heading and len(s) <= HINT_MAX and HINT_RE.match(s):   # 官方提纲提示行
+            blocks.append(("hint", strip_inline(s)))
         else:
             blocks.append(("p", strip_inline(s)))
         i += 1
@@ -613,6 +671,121 @@ def check_v13(rep: Report, imgs, doc):
     rep.done("V13", "; ".join(info) if info else "无可读媒体")
 
 
+# ---------------------------------------------------------------- 行内记号 / 提示行
+def code_pidx(aligned) -> set[int]:
+    """代码块在 docx 中对应的段落序号（代码逐字渲染，不解析记号，V15/V16/V17 跳过）。"""
+    return {it.pidx for ekind, _, it in aligned if ekind == "code"}
+
+
+def all_paras(items, skip: set[int]) -> list:
+    """docx 全部段落元素：正文段（跳过代码块）+ 表格单元格内的段。"""
+    paras = []
+    for it in items:
+        if it.kind == "p" and it.pidx not in skip:
+            paras.append(it.el)
+        elif it.kind == "table":
+            paras.extend(it.el.iter(qn("w:p")))
+    return paras
+
+
+def md_marker_spans(md_path: Path) -> tuple[list[str], list[str]]:
+    """md 中每个成对 {{b}}…{{/b}} / {{u}}…{{/u}} 段的内部纯文本（代码块内不算），供 V16/V17。"""
+    blues, uls, in_code = [], [], False
+    for line in md_path.read_text(encoding="utf-8-sig").splitlines():
+        if FENCE_RE.match(line):
+            in_code = not in_code
+            continue
+        if in_code:
+            continue
+        blues += [strip_inline(t) for t in MARK_B_RE.findall(line)]
+        uls += [strip_inline(t) for t in MARK_U_RE.findall(line)]
+    return blues, uls
+
+
+def is_on(el) -> bool:
+    return el is not None and el.get(qn("w:val"), "1") not in ("0", "false", "off")
+
+
+def is_blue_bold(sl: StyleLookup, r, p) -> bool:
+    chain = list(sl.rpr_chain(r, p))
+    return is_on(lookup(chain, "w:b")) and (lookup_attr(chain, "w:color", "w:val") or "").upper() == BLUE_HEX
+
+
+def is_underlined(sl: StyleLookup, r, p) -> bool:
+    return lookup_attr(sl.rpr_chain(r, p), "w:u", "w:val") not in (None, "none")
+
+
+def has_styled_span(paras, expected: str, ok) -> bool:
+    """docx 中是否存在一段连续 run：每个 run 都满足 ok(run, para)，且去空白后的拼接文本恰为 expected。"""
+    for p in paras:
+        rs = [(norm(para_text(r)), r) for r in p.findall(qn("w:r")) if r.find(qn("w:t")) is not None]
+        for a in range(len(rs)):
+            if not ok(rs[a][1], p):
+                continue
+            acc = ""
+            for b in range(a, len(rs)):
+                if not ok(rs[b][1], p):
+                    break
+                acc += rs[b][0]
+                if not expected.startswith(acc):
+                    break
+                if acc == expected:
+                    return True
+    return False
+
+
+def check_v15(rep: Report, items, code_idx: set[int]):
+    bad = []
+    for it in items:
+        if it.kind == "table":
+            texts = [c for row in it.text for c in row]
+        elif it.pidx in code_idx:
+            continue
+        else:
+            texts = [it.text]
+        bad += [t for t in texts if MARK_RE.search(t)]
+    if bad:
+        eg = "、".join(f"「{q(t, 24)}」" for t in bad[:3])
+        rep.add("V15", "E", f"docx 正文残留 {len(bad)} 处字面记号（{{{{b}}}}/{{{{u}}}}/{{{{/b}}}}/{{{{/u}}}}，"
+                            f"应渲染为蓝色/下划线而非文字）: {eg}")
+    rep.done("V15", f"残留 {len(bad)} 处")
+
+
+def check_v16(rep: Report, blues, paras, sl: StyleLookup):
+    miss = [t for t in blues if not has_styled_span(paras, norm(t), lambda r, p: is_blue_bold(sl, r, p))]
+    if miss:
+        eg = "、".join(f"「{q(t, 20)}」" for t in miss[:3])
+        rep.add("V16", "E", f"{len(miss)} 个 {{{{b}}}}…{{{{/b}}}} 段在 docx 中找不到颜色 {BLUE_HEX} 且加粗的对应 run: {eg}")
+    rep.done("V16", f"md {len(blues)} 段 / 未命中 {len(miss)}")
+
+
+def check_v17(rep: Report, uls, paras, sl: StyleLookup):
+    miss = [t for t in uls if not has_styled_span(paras, norm(t), lambda r, p: is_underlined(sl, r, p))]
+    if miss:
+        eg = "、".join(f"「{q(t, 20)}」" for t in miss[:3])
+        rep.add("V17", "E", f"{len(miss)} 个 {{{{u}}}}…{{{{/u}}}} 段在 docx 中找不到带下划线的对应 run: {eg}")
+    rep.done("V17", f"md {len(uls)} 段 / 未命中 {len(miss)}")
+
+
+def check_v18(rep: Report, aligned, sl: StyleLookup):
+    n = 0
+    for ekind, _, it in aligned:
+        if ekind != "hint":
+            continue
+        n += 1
+        runs = text_runs(it.el)
+        if not runs:
+            rep.add("V18", "E", f"第{it.pidx}段（官方提纲提示行）没有文本 run: 「{q(it.text)}」")
+            continue
+        chain = list(sl.rpr_chain(runs[0], it.el))
+        italic = is_on(lookup(chain, "w:i"))
+        color = (lookup_attr(chain, "w:color", "w:val") or "").upper()
+        if not (italic and color == BLUE_HEX):
+            rep.add("V18", "E", f"第{it.pidx}段官方提纲提示行首 run 须为斜体且颜色 {BLUE_HEX}"
+                                f"（当前 斜体={'是' if italic else '否'}、颜色={color or '未设'}）: 「{q(it.text)}」")
+    rep.done("V18", f"{n} 个提示行")
+
+
 # ---------------------------------------------------------------- 主流程
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -648,6 +821,13 @@ def main() -> int:
         check_v11(rep, blocks, items)
         check_v12(rep, aligned, sl)
         check_v13(rep, imgs, doc)
+        code_idx = code_pidx(aligned)
+        paras = all_paras(items, code_idx)
+        check_v15(rep, items, code_idx)
+        blues, uls = md_marker_spans(md_path)
+        check_v16(rep, blues, paras, sl)
+        check_v17(rep, uls, paras, sl)
+        check_v18(rep, aligned, sl)
     for f in rep.findings:
         print(f"[verify] {f.eid}: [{f.check} {CHECK_NAMES[f.check]}] {f.message}")
     for cid in sorted(rep.checks):
