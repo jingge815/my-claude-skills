@@ -1,6 +1,6 @@
 # skills 仓库总览
 
-个人 Claude Code 技能仓库：开发流水线技能链 + pstack 借用技能 + 性能优化技能 + 论文/写作类技能。维护规则见 [CLAUDE.md](CLAUDE.md)：**任何技能的新增/修改/删除，必须同步更新本 README 对应条目。**
+个人 Claude Code 技能仓库：开发流水线技能链 + pstack 借用技能 + 性能优化技能 + 论文/写作类技能。维护规则见 [CLAUDE.md](CLAUDE.md)：**任何技能的新增/修改/删除，必须同步更新本 README 对应条目。** 开发链技能共用一套行为硬性规则（术语实名、编码前变量扫描、用户纠正回写），见“基础设施”一节。
 
 ## 开发流水线总图
 
@@ -15,9 +15,11 @@ dev-flow/flow.py 一键确定性执行器（门禁+心跳+状态+决策日志+wo
     ├─ S1 需求        requirement-doc
     ├─ S2 设计        tech-design-doc：single=单模型+3 轮自评审修复（默认）；
     │                 arena=多候选并行+裁判选一+移植合成（全局 panel.arena ≥2 自动启用）
-    ├─ S3 实施        tdd-implement（核心目标/仓库/验证命令注入提示词；DAG 单元可并行）
-    ├─ S4 质量闭环    生成任务级配置调 review-fix-loop = code-review-doc（合规闸）↔ tdd-implement
-    │                 阶段五，默认 20 轮直到阻塞级清零；高风险追加 pstack/interrogate（对抗闸）
+    ├─ S3 实施        tdd-implement（核心目标/仓库/验证命令注入提示词；行为硬性规则：
+    │                 术语实名+编码前变量扫描；DAG 单元可并行）
+    ├─ S4 质量闭环    生成任务级配置调 review-fix-loop = code-review-doc（合规闸+命名与结构复用审查）
+    │                 ↔ tdd-implement 阶段五，默认 20 轮直到阻塞级清零；
+    │                 高风险追加 pstack/interrogate（对抗闸）
     ├─ S5 交付        techdoc（评审通过后 loop run_techdoc 自动生成；--stage S5 可单独补跑；
     │                 按内容类型表达+语义选图，check_techdoc.py 机械校验+语义自检）
     │
@@ -27,6 +29,7 @@ dev-flow/flow.py 一键确定性执行器（门禁+心跳+状态+决策日志+wo
       + decisions.tsv 决策日志 + 心跳/看门狗（watchdog.py：停滞/死亡/超限 → 事故报告+改进建议）
 外部模型：flow.py / agents.py 复用 loop.py 引擎层（角色配置 dev-flow/config.toml：
       leader 主决策 + worker 干活 + panel 多候选；任务参数在 tasks/*.toml，多任务真并行）
+规则：行为硬性规则（术语实名 / 编码前变量扫描 / 用户纠正回写）贯穿 S1–S5，见“基础设施”一节
 ```
 
 ## 科研小论文流水线总图（autoresearch）
@@ -110,12 +113,12 @@ grant-writing 主 agent 只调度（brief/派发/对撞/机械校验/判定/日�
 
 | 技能 | 职责 | 典型触发 | 上下游 |
 |------|------|----------|--------|
-| requirement-doc | 原始描述→规范需求文档（入口先 sharpen 锐化；复杂需求可先 arena 多候选；白话速览+术语首现行文解释+文末术语表；文风红线去 AI 味，禁「」/X 侧/口径等词，标题无括号） | "把这个想法整理成需求文档" | 上游 dev-flow/sharpen/arena；下游 tech-design-doc |
-| tech-design-doc | 需求文档→可落地设计（强制 ≥2 套候选形态对比；产出任务拆分与依赖 DAG；「原有/目标」代码对比三段式+白话速览+术语表；解释融进行文，少用括号/冒号插入；文风红线去 AI 味，标题无括号，图表在首次引用后） | "根据需求文档生成技术设计" | 上游 requirement-doc；下游 tdd-implement |
-| tdd-implement | 设计→TDD 代码实施 + 评审问题修复（偏差自主性三级；代码量六条硬约束；评审问题点名一个清一类——同类实例遍历全修；昂贵测试例外通道；任务级 worktree；DAG 并行） | "按设计文档开始开发""按评审文档改一改" | 上游 tech-design-doc / code-review-doc；下游 code-review-doc |
-| code-review-doc | 三份文档为基准的合规性评审（含代码量六条硬约束；只评审不改代码；改动速览+涉及文件带职责+术语表；解释融进行文，少用括号/冒号插入；文风红线去 AI 味，问题标题用竖线分隔不带括号冒号） | "评审一下这次改动" | 上游 tdd-implement；下游 tdd-implement 阶段五 |
+| requirement-doc | 原始描述→规范需求文档（入口先 sharpen 锐化；复杂需求可先 arena 多候选；白话速览+术语首现行文解释+文末术语表；文风红线去 AI 味，禁「」/X 侧/口径等词，标题无括号；行为硬性规则：术语实名+用户纠正回写） | "把这个想法整理成需求文档" | 上游 dev-flow/sharpen/arena；下游 tech-design-doc |
+| tech-design-doc | 需求文档→可落地设计（强制 ≥2 套候选形态对比；产出任务拆分与依赖 DAG；「原有/目标」代码对比三段式+白话速览+术语表；解释融进行文，少用括号/冒号插入；文风红线去 AI 味，标题无括号，图表在首次引用后；行为硬性规则：术语实名+设计前结构检查+用户纠正回写） | "根据需求文档生成技术设计" | 上游 requirement-doc；下游 tdd-implement |
+| tdd-implement | 设计→TDD 代码实施 + 评审问题修复（偏差自主性三级；代码量六条硬约束；评审问题点名一个清一类——同类实例遍历全修；昂贵测试例外通道；任务级 worktree；DAG 并行；行为硬性规则：术语实名+编码前变量扫描+用户纠正回写） | "按设计文档开始开发""按评审文档改一改" | 上游 tech-design-doc / code-review-doc；下游 code-review-doc |
+| code-review-doc | 三份文档为基准的合规性评审（含代码量六条硬约束；只评审不改代码；改动速览+涉及文件带职责+术语表；解释融进行文，少用括号/冒号插入；文风红线去 AI 味，问题标题用竖线分隔不带括号冒号；行为硬性规则：术语实名+命名与结构复用审查+用户纠正回写） | "评审一下这次改动" | 上游 tdd-implement；下游 tdd-implement 阶段五 |
 | review-fix-loop | 评审↔修复自动迭代程序（loop.py，可配 interrogate 对抗阶段与 techdoc 收尾） | `python3 loop.py` | 上游 code-review-doc/tdd-implement；下游 techdoc |
-| techdoc | 通用/交付技术文档（只读代码不改代码；概念与交付以段落为主、操作指南步骤化、参考内容表格化；短文档可裁剪导语/总体图/术语表；按语义选图且主题中立；文风红线去 AI 味，check_techdoc.py 查占位符/图表引用/围栏/链接/路径行号/套话/中文格式+T10 直角引号/AI 味词/标题括号冒号/冒号括号密度，可用 mmdc 渲染 Mermaid；证据状态与敏感信息仍做语义核对） | "写一份最终技术文档" | 上游全流程 |
+| techdoc | 通用/交付技术文档（只读代码不改代码；概念与交付以段落为主、操作指南步骤化、参考内容表格化；短文档可裁剪导语/总体图/术语表；按语义选图且主题中立；文风红线去 AI 味，check_techdoc.py 查占位符/图表引用/围栏/链接/路径行号/套话/中文格式+T10 直角引号/AI 味词/标题括号冒号/冒号括号密度，可用 mmdc 渲染 Mermaid；证据状态与敏感信息仍做语义核对；行为硬性规则：术语实名+用户纠正回写） | "写一份最终技术文档" | 上游全流程 |
 
 ### 二、pstack 借用技能（`pstack/` 子文件夹，保留英文名与英文正文）
 
@@ -139,9 +142,9 @@ grant-writing 主 agent 只调度（brief/派发/对撞/机械校验/判定/日�
 
 | 技能 | 职责 | 典型触发 |
 |------|------|----------|
-| dev-flow | 一键全流程：任务配置 + flow.py 确定性执行器串联锐化→需求→设计（single 3 轮自评审 / arena 多候选）→TDD→评审迭代（默认 20 轮）→技术文档；任务级 worktree、progress 进展日志、decisions.tsv、心跳+看门狗、--resume/--stage | "全流程开发""一键从需求到交付""dev-flow" |
-| perf-optimize | 单点性能问题：复现优先 + trace 定位 + 性能咒语（最便宜优先）+ 七问核验 | "修一下这个性能问题" |
-| hill-climb | 持续指标优化：冻结 harness 证灵敏度 + 一次一改一测 + 保留或回退 + decision.tsv + 停止谓词 | "围绕这个指标持续优化" |
+| dev-flow | 一键全流程：任务配置 + flow.py 确定性执行器串联锐化→需求→设计（single 3 轮自评审 / arena 多候选）→TDD→评审迭代（默认 20 轮）→技术文档；任务级 worktree、progress 进展日志、decisions.tsv、心跳+看门狗、--resume/--stage；行为硬性规则（术语实名+用户纠正回写；S3/S4 子代理执行完整编码前置检查） | "全流程开发""一键从需求到交付""dev-flow" |
+| perf-optimize | 单点性能问题：复现优先 + trace 定位 + 性能咒语（最便宜优先）+ 七问核验；行为硬性规则（术语实名+编码前变量扫描+用户纠正回写） | "修一下这个性能问题" |
+| hill-climb | 持续指标优化：冻结 harness 证灵敏度 + 一次一改一测 + 保留或回退 + decision.tsv + 停止谓词；行为硬性规则（术语实名+编码前变量扫描+用户纠正回写） | "围绕这个指标持续优化" |
 
 ### 四、论文与写作类（仓库根，与开发流水线无关）
 
@@ -167,6 +170,10 @@ grant-writing 主 agent 只调度（brief/派发/对撞/机械校验/判定/日�
 | ceva-perf-ana | CEVA 整机多粒度性能瓶颈分析报告：以《面向CEVA的模拟器性能瓶颈分析报告》docx 为底版，extract_template.py 解模板成带块标记底稿+逐块改动清单（必改项全文同步清单防漏改交叉引用），apply_to_docx.py 复制模板原位替换内容成稿（段落保格式、表格增删行、插图补 wp:inline dist 属性防 Word/WPS 不渲染、空两格走结构缩进继承）；三仓 flagos-pim-compiler/genesim/FlagTree 以 work_root 相对路径寻址，先做脚本存在性自检（泳道脚本在部分副本未入 git，缺失时搜其他副本报用户裁决不静默切换），sidecar 静态输入复用判定+长跑 setsid nohup+聚合交付检查收口；芯片调研默认 Jetson Orin Nano Super，公开数据条件不对齐不入对照表；附录 C 数据与证据索引逐数登记五类来源；check_report.py+check_docx.py 机械校验（黑名单/中英空格/占位符/括号冒号预算/图表先引后出/旧值残留/图片渲染与数量/段落吞行防护/章节表格数与底稿一致）清零交付 | "按模板出一份新的 CEVA 性能瓶颈分析报告""这轮扫描做完了更新模板报告""评测 XX 模型在 genesim 上的性能并出报告" |
 
 ## 基础设施
+
+### 行为硬性规则 —— 开发链共用
+
+`tdd-implement`、`perf-optimize`、`hill-climb` 与 `code-review-doc` 执行同一套行为硬性规则：术语禁令（禁用 sidecar、蓝图等非项目原生术语，涉及文件必须写实际文件名）、编码前置检查（先扫描并列出当前作用域已有变量、组和数据结构，禁止语义重叠的新变量与多余的中间层或分组概念；评审技能把这一步落为命名与结构审查）、规则更新（用户说“不对/别用/改成/以后不要”时，主动询问是否写回本技能的行为硬性规则）。`dev-flow`、`requirement-doc`、`tech-design-doc`、`techdoc` 执行其中的术语实名与规则更新，`tech-design-doc` 另加设计前结构检查，`dev-flow` 把完整的编码前置检查交给 S3/S4 子代理。各技能正文均有对应的“行为硬性规则”一节，修改时保持措辞一致。
 
 ### dev-flow/flow.py —— 一键全流程执行器
 
