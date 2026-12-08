@@ -3,23 +3,37 @@
 
 用法：
     check_review_md.py <综述.md> [--figs-dir <dir>] [--json <report.json>] [--quiet]
-                        [--allow F03,F07] [--citemap <out.json>]
+                        [--allow F03,F19] [--citemap <out.json>]
+                        [--backbone <out.md>] [--verify <核对记录.md>] [--only verify|backbone]
     --figs-dir   图片相对路径备选根目录（默认：md 所在目录；先按 md 目录解析再按 figs-dir）
     --json       全部发现（check/level/line/message/evidence）与汇总计数写到该文件
     --quiet      不打印通过项与 I 级提示
-    --allow      列出的检查项照常打印但不计入退出码（阶段 5 图未画完时：--allow F03,F07）
+    --allow      列出的检查项照常打印但不计入退出码（阶段 5 图未画完时：--allow F03,F19）
     --citemap    引用句-文献映射导出：每条文献的正文引用行号 + 文献表条目（供投稿前
                  人工抽查"引用句支持性"；与正常校验叠加执行）
+    --backbone   段首句连读稿导出：按章节列出每段首句；同时给出罗列段（连续 ≥3 句带引用且句间无承接，
+                 F35；段首总起、段尾评价收束的合规排比段不计）与连词堆叠（同段句首同一连词 ≥3 次，
+                 F36）的 I 级提示（与正常校验叠加执行）
+    --verify     R4 核对覆盖：正文每个数字断言句须能在核对记录里按「照录片段」找到，未覆盖逐句报 F37
+                 （E 级，最多列前 50 句）。
+                 数字断言句 = 带引用且引用外有数字的分句（图表/章节/公式/Figure 编号、句首列表序号、
+                 专名里的数字不计）；分句边界 = 句号、分号、全角句点、半角句点加空白（et al. / Fig. 等
+                 缩写后的句点不算）；句末引用归属同句全部分句。照录片段不少于 6 字，比对时两侧都去掉
+                 引用编号与首尾标点（统稿重排后仍可匹配），数字两侧不能紧贴别的数字。核对记录可以是
+                 文件，也可以是分章记录目录；有表头按表头定位片段列与结论列
+    --only       只跑指定模式（verify 或 backbone）、跳过全文结构类检查：分章草稿上做 R4 核对或
+                 导连读稿时用（整稿上分章跑会因为缺摘要、缺参考文献而必然退出码 1）
 
 输出：每条发现一行 ``[check] E<nn> L<line>: <message>``（E 错误 / W 警告 / I 提示），
-末行 ``[check] 结果: 错误 N / 警告 M / 检查项 K``；退出码 1 当且仅当存在错误（--allow 除外）。
+末行 ``[check] 结果: 错误 N / 警告 M / 检查项 K``；退出码：0 无错误，1 存在错误（--allow 豁免的除外），
+2 核对记录打不开或引用映射/连读稿导出失败。
 
 检查项（对应 references/writing-rules.md 条目与 references/review-standards.md 评审标准）：
     F01 自评断言禁词      规则 24（首次/最全面/填补空白/意义重大/完美/革命性…）
     F02 ASCII 图/代码图   规则 7（代码块内出现框线字符或大量箭头即视为冒充图）
-    F03 图片存在与编号    规则 5/6（![]() 目标存在；图编号从 1 连续）
+    F03 图片存在与编号    规则 5/6（![]() 目标存在；图编号从 1 连续且不重复；「如图N」引称与图题、图片互相对得上）
     F04 表格编号连续      规则 6（表N 从 1 连续；有表格而无"表N"题名行）
-    F05 先文后图与图题    规则 5（"图N"引称先于图出现；图后紧跟"图N 〈题名〉"行；引称不指向不存在的图）
+    F05 先文后图与图题    规则 5（"图N"引称先于图出现；图后紧跟"图N 〈题名〉"行）
     F06 段首缩进          规则 1（正文段首两个全角空格；标题/图题/表格/列表/图片行豁免）
     F07 图片分辨率        规则 7（PNG 像素宽 ≥1400）
     F08 标题层级体例      规则 2（数字制 1 / 1.1 / 1.1.1；层级不跳级）
@@ -31,6 +45,29 @@
     F14 段落长度          规则 3（单段 >400 汉字警告）
     F15 分类计数口径      规则 20（"N 类方法/N 个层次"同名词计数不一致）
     F16 图表引称格式      规则 5（"图 N"与"图N"、"表 N"与"表N"混用）
+    F17 标题样式          标题制度（名词短语：禁冒号/括号/箭头/数字词/直角引号）
+    F18 文献条目空行      参考文献条目之间空一行
+    F19 注释残留          图嵌入后须删规格注释
+    F20 摘要禁词          摘要不写库级统计/附录/争议条数
+    F21 直角引号与破折号  文风红线（「」禁用；——宜 ≤3）
+    F22 AI 味词           文风红线（口径/画像/缺口/通常在/X 侧/面②）
+    F23 括号与冒号密度    全角括号 ≤6/千字、冒号 ≤4/千字
+    F24 文献[n] 句式占比  ≤10%（默认论据织入句子、句末标 [n]）
+    F25 转引自            禁用
+    F26 一级章数          ≤7
+    F27 展望与结论分立    倒数第 2 章展望、末章结论
+    F28 摘要字数          ≤350 汉字
+    F29 全文字数          ≤25000 汉字
+    F30 展望章题目        固定「未来与展望」
+    F31 结论章段数        ≤2 段
+    F33 引言背景事实      前三段带出处的事实句 ≥3，否则 W（背景事实先行）
+    F34 正文加粗          正文段内不出现加粗标记，否则 W（期刊综述正文不用加粗与彩色）
+    W28 标题与/和         慎用（并列两侧须同类同级）
+    F35 疑似罗列段        仅 --backbone：连续 ≥3 句带引用且句间无承接（I 级；合规排比段不计）
+    F36 连词堆叠          仅 --backbone：同段句首同一连词出现 ≥3 次（I 级提示）
+    F37 核对覆盖          仅 --verify：数字断言句未进核对记录，逐句报（E 级）；正文有未闭合注释块报 E；
+                          照录片段不足 6 字、结论列非 一致/收紧/删除、片段过泛、正文无数字断言句各报 W；
+                          记录表无表头时片段取第 2 列、结论取最后一列
 """
 
 from __future__ import annotations
@@ -76,6 +113,381 @@ def heading_num(title: str) -> str | None:
     return m.group(1) if m else None
 
 
+CITE_RE = re.compile(r"\[\d+(?:\s*[,，\-–−~～]\s*\d+)*\]")
+BOLD_KW_RE = re.compile(r"^[*＊\s]*(关键词|[Kk]ey\s*words?)[*＊\s]*[：:]")
+# 句首承接词：有承接的句子不算罗列；同一词段首出现 ≥3 次提示堆叠
+CONN_RE = re.compile(
+    r"^(由此可见|总体来看|总体而言|总的来看|整体来看|在此基础上|在[^，。；！？]{1,14}基础上|从而|进而|"
+    r"正因如此|因此|为此|此外|另外|与此同时|同时|一方面|另一方面|除了|相较于|相比之下|"
+    r"与[^，。；！？]{1,18}(?:不同|类似|截然不同|一样)|然而|尽管如此|有别于|针对|为了|从深层次看|"
+    r"归根结底|不过|但|随后|近期|此后|类似地|同样|进一步|其次|首先|最后|具体而言|例如|比如|不仅|"
+    r"而且|并且|换言之|也就是说|综上|总体上|再者|更重要的是|尤为|特别地|其中|"
+    r"随着|相比于|不同于|由于|基于|鉴于|不仅如此)")
+LEAD_NOISE = "　 \t*＊“\"‘'「『（《([【"
+LIST_MARK_RE = re.compile(r"^\s*(?:[（(]\d+[)）]|[①-⑳]|\d+[.、)）])\s*")       # 句首列表序号：（1） 2) 3.
+NUM_NOISE_RE = re.compile(                                                    # 不算"数字断言"的编号
+    r"(?:图|表)\s*\d+(?:[-–.]\d+)*|\d+(?:\.\d+)*\s*(?:小节|[节章])|第\s*\d+(?:\.\d+)*\s*[节章]"
+    r"|式\s*[（(]\d+[)）]|Figs?\.?\s*\d+(?:\s*(?:和|与|、|,)\s*\d+)*|Figure\s*\d+|Table\s*\d+"
+    r"|(?:公式|算法|定理|引理|附录|协议|定义)\s*\d+(?!\s*(?:种|个|类|条|项|名|位|家|步|层|组|块|点|年|小时|天))",
+    re.I)
+NAME_DIGIT_RE = re.compile(                                                   # 专名里的数字：GPT-3、YOLOv5、H2O、3D（带单位的 7nm、24GB 不算）
+    r"[A-Za-z][A-Za-z0-9\-]*\d[A-Za-z0-9\-]*|(?<![A-Za-z\d])\d+D(?![A-Za-z\d])")
+MIN_QUOTE = 6         # 照录片段归一化后的最少字数：只写"40%"证明不了核过整句
+REF_HEADING_RE = re.compile(r"^#{1,6}\s*(参考文献|references|bibliography)\s*$", re.I)
+SKIP_SECTION_RE = re.compile(r"^((?:中文\s*)?摘\s*要|abstract|关键词|[Kk]ey\s*words?)\s*$", re.I)
+INTRO_HEADING_RE = re.compile(r"引\s*言|绪\s*论")
+N_DEFAULT_CHECKS = 34          # 默认运行的检查项编号数：F01–F31、F33、F34、W28（F35–F37 随 --backbone/--verify 计入）
+
+
+def _norm(s: str) -> str:
+    """核对记录匹配用：去掉引用编号（统稿会重排）、空白、全角空格、加粗与行内代码标记、首尾标点。"""
+    return re.sub(r"[\s　*`]", "", strip_cites(s)).strip("。．！？；，、:：,.;")
+
+
+def _is_excluded_line(s: str) -> bool:
+    """非正文段落的行：图片、表格、题注、引用块、注释、代码围栏、关键词行、分隔线。"""
+    return (not s or s.startswith(("![", "|", ">", "<!--", "```"))
+            or re.match(r"^(图|表)\s*\d+\s", s) or re.match(r"^(Fig\.?|Table)\s*\d+", s, re.I)
+            or re.match(r"^\*+\s*([Kk]ey\s*words?|关键词)", s) or re.fullmatch(r"[*_\-\s]{3,}", s))
+
+
+def _strip_comment(line: str, in_comment: bool) -> tuple[str, bool]:
+    """去掉 HTML 注释：行内注释只去注释部分；未闭合的注释块从注释起点截断并保持 in_comment。"""
+    if in_comment:
+        if "-->" not in line:
+            return "", True
+        line, in_comment = line.split("-->", 1)[1], False
+    while "<!--" in line:
+        before, _, rest = line.partition("<!--")
+        if "-->" in rest:
+            line = before + rest.split("-->", 1)[1]
+        else:
+            return before, True
+    return line, in_comment
+
+
+def strip_comments_in_body(body):
+    """把正文行里的 HTML 注释文字去掉（保留行号）；F19 用未去注释的原 body 另行判定。"""
+    out, in_comment = [], False
+    for ln, line in body:
+        text, in_comment = _strip_comment(line, in_comment)
+        out.append((ln, text))
+    return out
+
+
+def iter_paragraphs(md_path: str):
+    """逐段产出 (起始行号, 段落文本, 所属标题, 标题行号, 标题层级)；跳过代码块、注释、摘要区、参考文献区。"""
+    lines = open(md_path, encoding="utf-8").read().splitlines()
+    ref_start = next((i for i, l in enumerate(lines, 1) if REF_HEADING_RE.match(l)), None)
+    in_fence, in_comment, skip_section = False, False, False
+    heading, heading_ln, depth = "", 0, 0
+    buf: list[str] = []
+    buf_ln = 0
+    for idx, line in enumerate(lines, 1):
+        if ref_start and idx >= ref_start:
+            break
+        if in_fence:
+            if line.strip().startswith("```"):
+                in_fence = False
+            continue
+        if line.strip().startswith("```"):
+            in_fence = True
+            continue
+        line, in_comment = _strip_comment(line, in_comment)
+        if is_heading(line):
+            if buf:
+                yield buf_ln, "".join(buf), heading, heading_ln, depth
+                buf = []
+            heading, heading_ln = line.lstrip("#").strip(), idx
+            depth = len(line) - len(line.lstrip("#"))
+            skip_section = bool(SKIP_SECTION_RE.match(heading))
+            continue
+        s = strip_inline_code(line).strip()
+        if skip_section or _is_excluded_line(s):
+            if buf:
+                yield buf_ln, "".join(buf), heading, heading_ln, depth
+                buf = []
+            continue
+        if not buf:
+            buf_ln = idx
+            buf.append(s)
+        elif buf[-1].endswith("."):
+            buf.append(" " + s)              # 硬换行稿：上一行以半角句点收尾时补回空格，分句规则才认得出句末
+        else:
+            buf.append(s)
+    if buf:
+        yield buf_ln, "".join(buf), heading, heading_ln, depth
+
+
+def has_unclosed_comment(md_path: str) -> bool:
+    """正文里是否有未闭合的 HTML 注释块（其后的内容不会进入任何段落级检查）；代码围栏内不算。"""
+    in_fence = False
+    for line in open(md_path, encoding="utf-8"):
+        if REF_HEADING_RE.match(line):
+            return False
+        if line.strip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        while "<!--" in line:
+            _before, _, line = line.partition("<!--")
+            if "-->" not in line:
+                return True
+            line = line.split("-->", 1)[1]
+    return False
+
+
+SENT_END = re.compile(r"(?<=[。！？．])|(?<=\.)\s+")      # 句末标点（含全角句点）；半角句点后跟空白
+_ABBR_END = re.compile(                                   # 英文缩写后的句点不是句末（et al. / Fig. / e.g. …）；
+    r"(?i)(?<!\d )\b(?:et\s+al|e\.g|i\.e|vs|cf|etc|figs?|tabs?|eqs?|refs?|approx|resp"   # 数字后的同形单位（5 ms.）是句末
+    r"|dr|prof|ph\.d|mr|mrs|jr|sr|st|u\.s|u\.k|e\.u|pp|vol|inc|ltd|co|mt|ft"
+    r"|nos?|secs?|w\.r\.t|i\.i\.d)[.．]$")
+
+
+def _split(text: str, end: re.Pattern) -> list[str]:
+    out: list[str] = []
+    for part in re.split(end, text):
+        if out and _ABBR_END.search(out[-1]):
+            out[-1] = out[-1] + " " + part       # 缩写后的句点：并回去
+        else:
+            out.append(part)
+    return [x.strip() for x in out if x.strip()]
+
+
+def split_sentences(text: str) -> list[str]:
+    """按句末标点切句；核对用的分句切分见 iter_numeric_clauses（另按分号切）。"""
+    return _split(text, SENT_END)
+
+
+def strip_cites(s: str) -> str:
+    return CITE_RE.sub("", s)
+
+
+def _digits_outside_cites(fragment: str) -> bool:
+    """引用与编号之外是否还有需要核对的数字（专名里的数字如 GPT-3、3D 不算）。"""
+    body = NAME_DIGIT_RE.sub("", NUM_NOISE_RE.sub("", strip_cites(LIST_MARK_RE.sub("", fragment))))
+    return bool(re.search(r"\d", body))
+
+
+def is_fact_sentence(sentence: str) -> bool:
+    """带出处的事实句：带引用，且引用之外有数字或英文专名（图表/章节/公式编号、句首列表序号不计）。"""
+    if not CITE_RE.search(sentence):
+        return False
+    body = NUM_NOISE_RE.sub("", strip_cites(LIST_MARK_RE.sub("", sentence)))
+    return bool(re.search(r"\d|[A-Za-z]{2,}", body))
+
+
+def is_numeric_claim(sentence: str) -> bool:
+    """数字断言句：带引用，且引用之外还有数字（图表/章节/公式编号、句首列表序号、专名里的数字不计）。"""
+    return bool(CITE_RE.search(sentence)) and _digits_outside_cites(sentence)
+
+
+def iter_numeric_clauses(text: str):
+    """逐分句产出数字断言句原文。句末引用归属同句全部分句：数字所在分句自己没有引用、
+    而同一句里别的分句有引用时，也算数字断言句。"""
+    for sent in split_sentences(text):
+        if not CITE_RE.search(sent):
+            continue
+        for c in re.split(r"(?<=[；;])", sent):
+            if c.strip() and _digits_outside_cites(c):
+                yield c.strip()
+
+
+def sentence_connective(sentence: str) -> str:
+    """句首承接词（"在…基础上"这类可变短语归一）。"""
+    m = CONN_RE.match(sentence.lstrip(LEAD_NOISE))
+    if not m:
+        return ""
+    w = m.group(1)
+    return "在…基础上" if w.startswith("在") and w.endswith("基础上") and w != "在此基础上" else w
+
+
+def export_backbone(md_path: str, out_path: str, f: Findings) -> int:
+    """段首句连读稿：按章节列出每段首句；罗列段与连词堆叠给 I 级提示（F35/F36）。"""
+    paras = list(iter_paragraphs(md_path))
+    listing: list[tuple[int, int, str]] = []      # (行号, 连续句数, 首句片段)
+    stacking: list[tuple[int, str, int]] = []     # (行号, 连词, 次数)
+    n_sent = n_conn = n_paibi = 0
+    out = ["# 论证主干（段首句连读稿）",
+           f"> 由 check_review_md.py --backbone 导出 | 源文件: {os.path.basename(md_path)} | 段落 {len(paras)}"]
+    cur_head = None
+    for ln, text, heading, hln, _depth in paras:
+        sents = split_sentences(text)
+        if not sents:
+            continue
+        if (heading, hln) != cur_head:
+            out.append(f"\n## {heading or '（无标题）'}（L{hln}）")
+            cur_head = (heading, hln)
+        out.append(f"- L{ln} {sents[0][:120]}")
+        run = best = best_start = run_start = 0
+        counts: dict[str, int] = {}
+        for i, s in enumerate(sents):
+            if not CITE_RE.search(s):
+                run = 0
+            else:
+                conn = sentence_connective(s)
+                if run == 0 or conn:
+                    run, run_start = 1, i
+                else:
+                    run += 1
+                if run > best:
+                    best, best_start = run, run_start
+            c = sentence_connective(s)          # 堆叠按段内全部句子的句首计（含首句）
+            if c:
+                counts[c] = counts.get(c, 0) + 1
+            if i:                                # 密度只看段首句之后的句子
+                n_sent += 1
+                n_conn += bool(c)
+        # 合规排比段：段首是无引用的总起句、段尾是无引用的评价收束句，中间一句一工作的排比不计罗列
+        if best >= 3 and not CITE_RE.search(sents[0]) and not CITE_RE.search(sents[-1]):
+            n_paibi += 1
+        elif best >= 3:
+            listing.append((ln, best, sents[best_start][:24]))
+        for c, v in counts.items():
+            if v >= 3:
+                stacking.append((ln, c, v))
+    out.append("\n## 提示")
+    if n_sent:
+        out.append(f"- 连接词密度：段首句之后的句子 {n_sent} 句，其中 {n_conn} 句以承接词起句"
+                   f"（{n_conn / n_sent:.0%}）")
+    else:
+        out.append("- 连接词密度：无")
+    out.append(f"- 疑似罗列段 {len(listing)} 处（连续 ≥3 句带引用且句间无承接）")
+    for ln, k, t in listing:
+        out.append(f"  - L{ln} 连续 {k} 句：{t}…")
+        f.add("F35", "I", ln, f"疑似罗列段：连续 {k} 句带引用且句间无承接——{t}…")
+    out.append(f"- 合规排比段 {n_paibi} 处（总起 + 排比 + 评价收束，未计罗列；分号连写的排比不切句、不检测）")
+    out.append(f"- 连词堆叠 {len(stacking)} 处（同段同一连词句首 ≥3 次）")
+    for ln, c, v in stacking:
+        out.append(f"  - L{ln} 「{c}」×{v}")
+        f.add("F36", "I", ln, f"连词堆叠：同段句首「{c}」出现 {v} 次，换写法")
+    with open(out_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(out) + "\n")
+    print(f"[check] 连读稿导出：{len(paras)} 段 → {out_path}（罗列段 {len(listing)} / 连词堆叠 {len(stacking)}）")
+    return 0
+
+
+def _q_in(needle: str, hay: str) -> bool:
+    """子串匹配；片段首、尾字符本身是数字时，那一侧不能紧贴别的数字（"0.5"不覆盖"10.5%"），
+    纯文字片段紧贴数字不算冲突（"提高了"能匹配"提高了3倍"）。"""
+    first_digit, last_digit = needle[0].isdigit(), needle[-1].isdigit()
+    start = 0
+    while True:
+        k = hay.find(needle, start)
+        if k < 0:
+            return False
+        end = k + len(needle)
+        head_ok = not first_digit or k == 0 or (
+            not hay[k - 1].isdigit() and not (k >= 2 and hay[k - 1] == "." and hay[k - 2].isdigit()))
+        tail_ok = not last_digit or end == len(hay) or (
+            not hay[end].isdigit() and not (end + 1 < len(hay) and hay[end] == "." and hay[end + 1].isdigit()))
+        if head_ok and tail_ok:
+            return True
+        start = k + 1
+
+
+def verify_records(md_path: str, records_path: str, f: Findings) -> int:
+    """R4 核对覆盖：正文每个数字断言句须在核对记录里按照样录片段找到。
+    records_path 可以是文件，也可以是目录（取其中全部 .md，分章记录合并前也能跑）。
+    返回 0=通过，1=有未登记句或表格无法解析，2=记录文件打不开。"""
+    import glob
+    paths = sorted(glob.glob(os.path.join(records_path, "*.md"))) if os.path.isdir(records_path) else [records_path]
+    rec_lines: list[tuple[str, int, str]] = []        # (文件名, 行号, 行文本)
+    try:
+        for p in paths:
+            with open(p, encoding="utf-8") as fh:
+                rec_lines.extend((os.path.basename(p), i, line)
+                                 for i, line in enumerate(fh.read().splitlines(), 1))
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"[check] 核对记录打不开：{records_path}（{e}）", file=sys.stderr)
+        return 2
+    quotes: list[str] = []
+    short: list[str] = []
+    bad_concl: list[str] = []
+    in_table, has_header = False, False     # 每张表只在首个非分隔行判表头，之后的数据行不再改列位置
+    qcol: int | None = None                 # 照录片段列：有表头按表头定位，无表头取第 2 列
+    ccol: int | None = None                 # 结论列：有表头按表头定位，无表头取最后一列（4 列以上）
+    prev_fname = None
+    for fname, lineno, line in rec_lines:
+        if fname != prev_fname:              # 换文件即换了一张表，表头要重新判
+            in_table, prev_fname = False, fname
+        s = line.strip()
+        if not (s.startswith("|") and s.endswith("|")):
+            in_table = False
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if len(cells) < 3 or set("".join(cells)) <= set("-: "):
+            continue
+        if not in_table:
+            in_table = True
+            first = cells[0]
+            if ("正文位置" in first or "位置" in first) and any(("正文数字" in c or "片段" in c) for c in cells):
+                qcol = next((i for i, c in enumerate(cells) if "正文数字" in c or "片段" in c), 1)
+                ccol = next((i for i, c in enumerate(cells) if "结论" in c), None)
+                has_header = True
+                continue
+            has_header = False
+        qi = qcol if has_header and qcol is not None else 1
+        q = _norm(cells[qi]) if qi < len(cells) else ""
+        if len(q) >= MIN_QUOTE:
+            quotes.append(q)
+        elif len(q) >= 2:
+            short.append(f"{fname}:{lineno}")
+        ci = ccol if has_header and ccol is not None else (
+            len(cells) - 1 if not has_header and len(cells) >= 4 else None)
+        if ci is not None and ci < len(cells):
+            concl = re.sub(r"\s+", "", cells[ci])
+            if not any(concl.startswith(v) for v in ("一致", "收紧", "删除")):
+                bad_concl.append(f"{fname}:{lineno}")
+    if not quotes:
+        if short:
+            f.add("F37", "E", 1,
+                  f"核对记录有 {len(short)} 条照录片段不足 {MIN_QUOTE} 字，无有效片段"
+                  f"（只写一个数或三两个字证明不了核过整句）")
+        else:
+            f.add("F37", "E", 1, f"核对记录表格无法解析：需要至少 3 列的 Markdown 表格、照录片段列、片段不少于 {MIN_QUOTE} 字")
+        return 1
+    if short:
+        f.add("F37", "W", 1, f"核对记录有 {len(short)} 条照录片段不足 {MIN_QUOTE} 字已忽略"
+                             f"（{', '.join(short[:5])}）：只写一个数或三两个字证明不了核过整句")
+    if bad_concl:
+        f.add("F37", "W", 1, f"核对记录有 {len(bad_concl)} 行的结论不是一致、收紧、删除三值"
+                             f"（{', '.join(bad_concl[:5])}），核对员须先处置这些行")
+    if has_unclosed_comment(md_path):
+        f.add("F37", "E", 1, "正文有未闭合的注释块，注释之后的内容没有进入核对：闭合注释后重跑")
+    total = 0
+    uncovered: list[tuple[int, str]] = []
+    hits: dict[int, int] = {}                     # 每条片段命中了几个分句（过短又过泛的片段给提示）
+    for ln, text, _heading, _hln, _depth in iter_paragraphs(md_path):
+        for s in iter_numeric_clauses(text):
+            total += 1
+            ns = _norm(s)
+            matched = False
+            for qi, q in enumerate(quotes):
+                if _q_in(q, ns) or (len(ns) >= 4 and _q_in(ns, q)):
+                    matched = True
+                    hits[qi] = hits.get(qi, 0) + 1
+            if not matched:
+                uncovered.append((ln, s[:30]))
+    vague = [(qi, k) for qi, k in hits.items() if k >= 3 and len(quotes[qi]) < 12]
+    if vague:
+        shown = "、".join(f"「{quotes[qi][:10]}」×{k}" for qi, k in vague[:3])
+        f.add("F37", "W", 1, f"有 {len(vague)} 条照录片段不足 12 字却各命中 3 个以上分句（{shown}），请改用更长的照录片段")
+    if not total:
+        f.add("F37", "W", 1, "正文没有识别到数字断言句：确认不是分句或编号剔除造成的漏判")
+    elif uncovered:
+        more = f"（仅列前 50，其余 {len(uncovered) - 50} 句修后重跑）" if len(uncovered) > 50 else "（逐句见下）"
+        f.add("F37", "E", uncovered[0][0],
+              f"数字断言句未进核对记录 {len(uncovered)}/{total} 句{more}——R4 核对员须按「照录片段」登记")
+        for ln, t in uncovered[:50]:
+            f.add("F37", "E", ln, f"未登记的数字断言句：{t}…")
+        return 1
+    else:
+        f.add("F37", "I", 1, f"核对记录覆盖全部数字断言句（{total} 句）")
+    return 0
+
+
 def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
     f = Findings()
     with open(md_path, encoding="utf-8") as fh:
@@ -84,7 +496,6 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
     roots = [base] + ([figs_dir] if figs_dir else [])
 
     in_fence = False
-    fence_lang = ""
     body: list[tuple[int, str]] = []          # (lineno, text) 不含代码块
     fence_blocks: list[tuple[int, str]] = []  # (起始行, 内容)
     cur_fence_start = 0
@@ -103,12 +514,12 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
                 in_fence = False
             continue
         if line.strip().startswith("```"):
-            in_fence, fence_lang, cur_fence_start, cur_fence_buf = True, line.strip()[3:], idx, [line]
+            in_fence, _, cur_fence_start, cur_fence_buf = True, line.strip()[3:], idx, [line]
             continue
         if re.match(r"^#{1,6}\s*(参考文献|references|bibliography)\s*$", line, re.I):
             ref_start = idx
             continue
-        if re.match(r"^#{1,6}\s*摘要\s*$", line):
+        if re.match(r"^#{1,6}\s*(?:(?:中文\s*)?摘\s*要|abstract)\s*$", line, re.I):
             in_abstract = True
             continue
         if in_abstract and re.match(r"^#{1,6}\s", line):
@@ -117,6 +528,9 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
             abstract_lines.append((idx, line))
         if ref_start is None:
             body.append((idx, line))
+
+    body_raw = list(body)                 # F19 用原文（注释要单独判定）
+    body = strip_comments_in_body(body)   # 其余检查不看注释内容，避免规格注释误杀
 
     # ---- F01 自评断言
     for ln, line in body:
@@ -157,7 +571,7 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
             elif path.lower().endswith(".png"):
                 try:
                     header = open(path, "rb").read(33)
-                    if header[:8] == b"\x89PNG\r\n\x1a\n" and header[16:20] == b"\x00\x00\x00\x0d":
+                    if header[:8] == b"\x89PNG\r\n\x1a\n" and header[12:16] == b"IHDR":
                         w = int.from_bytes(header[16:20], "big")
                         if w < 1400:
                             f.add("F07", "E", ln, f"图片像素宽 {w} < 1400：{target}")
@@ -169,7 +583,22 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
     nums = sorted({n for _, n in fig_ids if n > 0})
     if nums and nums != list(range(1, len(nums) + 1)):
         f.add("F03", "E", fig_ids[0][0], f"图编号不连续：{nums}")
+    fig_count: dict[int, int] = {}
+    for _, n in fig_ids:
+        fig_count[n] = fig_count.get(n, 0) + 1
+    dup_figs = sorted(n for n, c in fig_count.items() if n > 0 and c > 1)
+    if dup_figs:
+        f.add("F03", "E", fig_ids[0][0], f"图编号重复：{dup_figs}")
     full_text = "\n".join(t for _, t in body)
+    cited_figs = {int(m.group(1)) for _, t in body
+                  for m in re.finditer(r"(?:如|见|参见|同)\s*图\s*(\d+)", t)}
+    missing_figs = sorted(n for n in cited_figs if n not in captions)
+    if missing_figs:
+        f.add("F03", "E", 1, f"正文引称指向不存在的图：{missing_figs}（先文后图的编号须有对应图片与题名）")
+    img_nums = {n for _, n in fig_ids if n > 0}
+    cap_no_img = sorted(n for n in captions if n not in img_nums)
+    if cap_no_img:
+        f.add("F03", "E", captions[cap_no_img[0]], f"图题存在但缺图片：{cap_no_img}")
     for ln, n in fig_ids:
         if n <= 0:
             continue
@@ -193,10 +622,14 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
     for ln in table_starts:
         if ln - 1 not in cap_above:
             f.add("F04", "W", ln, "表格上方缺「表N 〈题名〉」题名行")
-    tab_nums = sorted({int(m.group(1)) for _, line in body
-                       for m in [re.match(r"^表\s*(\d+)\s+\S", line.strip())] if m})
+    tab_all = [int(m.group(1)) for _, line in body
+               for m in [re.match(r"^表\s*(\d+)\s+\S", line.strip())] if m]
+    tab_nums = sorted(set(tab_all))
     if tab_nums and tab_nums != list(range(1, len(tab_nums) + 1)):
         f.add("F04", "E", tab_nums[0], f"表编号不连续：{tab_nums}")
+    tab_dup = sorted(n for n in tab_nums if tab_all.count(n) > 1)
+    if tab_dup:
+        f.add("F04", "E", tab_nums[0], f"表编号重复：{tab_dup}")
     # 先文后表：每个表N 题名之前，正文须出现过"表N"引称（如表N所示/见表N）
     for ln, line in body:
         m = re.match(r"^表\s*(\d+)\s+\S", line.strip())
@@ -210,10 +643,19 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
 
     # ---- F06 段首缩进 / F14 段落长度
     para_start, para_buf = None, []
+    in_comment = False
     for ln, line in body:
         s = line.strip()
+        if in_comment:                       # 图规格注释块整块豁免（块内行常顶格书写）
+            if "-->" in line:
+                in_comment = False
+            s = ""
+        elif "<!--" in line:
+            in_comment = "-->" not in line
+            s = ""
         exempt = (not s or is_heading(line)
                   or s.startswith(("!", ">", "**", "【", "|", "- ", "* "))
+                  or LIST_MARK_RE.match(s)
                   or re.match(r"^图\s*\d+\s", s) or re.match(r"^表\s*\d+\s", s)
                   or re.match(r"^\*+\s*[Kk]ey\s*words?", s) or re.match(r"^\*+\s*关键词", s))
         if exempt or re.match(r"^表\s*\d+\s", s):
@@ -253,6 +695,8 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
                 except ValueError:
                     pass
             prev_num = num
+        if prev_depth and depth > prev_depth + 1:
+            f.add("F08", "W", ln, f"标题层级跳级：从 {prev_depth} 级跳到 {depth} 级（{title[:30]}）")
         prev_depth = depth
 
     # ---- F09 中英文混排（术语集来自括注与参考文献区）
@@ -284,7 +728,7 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
         f.add("F09", "W", ln, f"英文词「{tok}」未见首现中文括注（若为专有名词请在首现处括注）")
 
     # ---- F10/F11 引用与参考文献
-    cite_pat = re.compile(r"\[(\d+(?:\s*[,，\-–]\s*\d+)*)\]")
+    cite_pat = re.compile(r"\[(\d+(?:\s*[,，\-–−~～]\s*\d+)*)\]")
     cited: set[int] = set()
     first_pos: dict[int, int] = {}
     for ln, line in body:
@@ -293,8 +737,8 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
         for m in cite_pat.finditer(strip_inline_code(line)):
             for part in re.split(r"[,，]", m.group(1)):
                 part = part.strip()
-                if re.match(r"^\d+\s*[\-–]\s*\d+$", part):
-                    a, b = (int(x) for x in re.split(r"[\-–]", part))
+                if re.match(r"^\d+\s*[\-–−~～]\s*\d+$", part):
+                    a, b = (int(x) for x in re.split(r"[\-–−~～]", part))
                     rng = range(min(a, b), max(a, b) + 1)
                 else:
                     rng = [int(part)]
@@ -343,7 +787,6 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
         f.add("F13", "E", 1, "缺少引言章节")
     if not any(re.search(r"总\s*结|结\s*论", h) for h in headings_all):
         f.add("F13", "E", 1, "缺少总结/结论章节")
-    body_secs = [h for h in headings_all if heading_num(h) and re.search(r"引\s*言", h) is None]
     if len([h for h in headings_all if heading_num(h) and "." not in heading_num(h)]) < 4:
         f.add("F13", "W", 1, "一级章节过少（引言+主体若干+总结+参考文献 应 ≥5）")
 
@@ -383,12 +826,15 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
     if len(chap_titles) > 7:
         f.add("F26", "W", 1, f"一级章 {len(chap_titles)} 个超过 7 章上限，需合并")
     outlook = [t for t in chap_titles if "展望" in t]
-    concl = [t for t in chap_titles if ("结论" in t or "总结" in t)]
     merged = [t for t in chap_titles if "展望" in t and ("结论" in t or "总结" in t)]
     if merged:
         f.add("F27", "E", 1, f"「{merged[0][:20]}」展望与结论须分立两章（展望单独成章）")
     elif not outlook:
         f.add("F27", "W", 1, "未见独立的展望章（倒数第 2 章应为展望、末章为结论）")
+    elif len(chap_titles) >= 2 and "展望" not in chap_titles[-2]:
+        f.add("F27", "E", 1, f"展望章位置不对：倒数第 2 章应为展望（现为「{chap_titles[-2][:20]}」）")
+    if len(chap_titles) >= 2 and not re.search(r"结论|总结|结束语", chap_titles[-1]):
+        f.add("F27", "E", 1, f"末章应为结论（现为「{chap_titles[-1][:20]}」）")
 
     # ---- F18 参考文献条目间空行（两个回车）
     miss_blank = first_ref_ln = 0
@@ -406,9 +852,10 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
         f.add("F18", "E", first_ref_ln, f"参考文献 {miss_blank} 处条目间缺空行（每条之间须空一行）")
 
     # ---- F19 注释/图规格残留（嵌入后须删；中期跑用 --allow F19）
-    residue = [ln for ln, line in body
-               if ("<!--" in line and "-->" not in line)
-               or re.search(r"画什么|术语来源|引出句|类型：", line)]
+    residue = [ln for ln, line in body_raw
+               if "<!--" in line
+               or re.search(r"画什么|术语来源|引出句|图规格|spec", line)
+               or re.match(r"^\s*(?:类型|布局|主题|要点)\s*[:：]", line)]
     if residue:
         f.add("F19", "E", residue[0], f"正文残留 HTML 注释/图规格文字 {len(residue)} 行（图嵌入后须删除，spec 存 figs/）")
 
@@ -422,7 +869,7 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
     if corner:
         f.add("F21", "E", 1, f"正文出现直角引号「」{corner} 行（改用引号或书名号）")
     dash = full_text.count("——")
-    if dash:
+    if dash > 3:
         f.add("F21", "W", 1, f"破折号——×{dash}（AI 味重灾区，改逗号或冒号后说明；全文宜 ≤3）")
 
     # ---- F22 AI 味词扫描
@@ -483,27 +930,64 @@ def check(md_path: str, figs_dir: str | None, quiet: bool) -> Findings:
         concl_han = 0
         concl_paras = 0
         in_concl = False
+        para_open = False
         for ln, line in body:
             if line.startswith("#"):
                 t = line.lstrip("#").strip()
                 in_concl = bool(re.match(r"^\d+\s*", t)) and ("结论" in t or "总结" in t or "结束语" in t) \
                     and t == chap_titles[-1]
+                para_open = False
                 continue
             if in_concl:
                 st = line.strip()
-                if st and not st.startswith(("!", "|", "图", "表", "Fig", "Table")):
+                if not st:                    # 空行结束当前段
+                    para_open = False
+                    continue
+                if st.startswith(("!", "|", "图", "表", "Fig", "Table")):
+                    continue
+                if not para_open:             # 连续非空行属于同一段（硬换行不另计段）
                     concl_paras += 1
-                    concl_han += len(re.findall(r"[一-鿿]", st))
+                    para_open = True
+                concl_han += len(re.findall(r"[一-鿿]", st))
         if concl_paras > 2:
             f.add("F31", "E", 1, f"结论章 {concl_paras} 段超过 2 段上限（固定 1~2 段，纯回顾型 385~600 字）")
 
-    # ---- W28 标题慎用与/和
-    conj = [(ln, line.lstrip("#").strip()) for ln, line in body
-            if line.startswith("#") and ("与" in line or "和" in line)]
+    # ---- W28 标题慎用与/和（F30 强制的章名「未来与展望」豁免）
+    conj = [(ln, t) for ln, line in body if line.startswith("#")
+            for t in [line.lstrip("#").strip()]
+            if ("与" in t or "和" in t) and re.sub(r"^\d+\s*", "", t) != "未来与展望"]
     if conj:
         shown = "、".join(t[:16] for _, t in conj[:5])
         f.add("W28", "W", 1,
               f"标题含「与/和」{len(conj)} 处（并列两侧须同类同级，否则拆分或改写）：{shown}")
+
+    # ---- F33 引言前三段带出处的事实句（背景事实先行；引言章下的子节段落也算引言，按标题层级判断）
+    intro_ln, intro_depth = 0, 0
+    for i, l in enumerate(lines, 1):
+        if is_heading(l) and INTRO_HEADING_RE.search(l.lstrip("#").strip()):
+            intro_ln, intro_depth = i, len(l) - len(l.lstrip("#"))
+            break
+    intro_paras: list[tuple[int, str]] = []
+    if intro_ln:
+        for ln, text, _heading, hln, depth in iter_paragraphs(md_path):
+            if hln < intro_ln:
+                continue
+            if hln > intro_ln and depth <= intro_depth:
+                break                      # 离开引言章
+            intro_paras.append((ln, text))
+    if intro_paras:
+        fact_n = sum(1 for _, t in intro_paras[:3] for s in split_sentences(t) if is_fact_sentence(s))
+        if fact_n < 3:
+            f.add("F33", "W", intro_paras[0][0],
+                  f"引言前三段带出处的事实句（含数字或专名且带引用）仅 {fact_n} 句，少于 3——背景事实先行，"
+                  "数字、年份、专名须带出处（02-资料库/背景素材.md）")
+
+    # ---- F34 正文段内加粗标记（期刊综述正文不用加粗与彩色；摘要区、注释块、表格、题注、分隔线不计）
+    bold_lines = [(ln, t[:30]) for ln, t, _h, _hl, _d in iter_paragraphs(md_path)
+                  if "**" in t and not BOLD_KW_RE.match(t)]
+    if bold_lines:
+        f.add("F34", "W", bold_lines[0][0],
+              f"正文段内出现加粗标记 {len(bold_lines)} 段——期刊综述正文不用加粗与彩色强调，论点靠首句承载")
 
     return f
 
@@ -523,7 +1007,7 @@ def export_citemap(md_path: str, out_path: str) -> int:
         if re.match(r"^#{1,6}\s*(参考文献|references|bibliography)\s*$", line, re.I):
             ref_start = idx
             break
-    cite_pat = re.compile(r"\[(\d+(?:\s*[,，\-–]\s*\d+)*)\]")
+    cite_pat = re.compile(r"\[(\d+(?:\s*[,，\-–−~～]\s*\d+)*)\]")
     cites: dict[int, list[int]] = {}
     body_limit = ref_start or len(lines) + 1
     for idx, line in enumerate(lines, 1):
@@ -532,8 +1016,8 @@ def export_citemap(md_path: str, out_path: str) -> int:
         for m in cite_pat.finditer(strip_inline_code(line)):
             for part in re.split(r"[,，]", m.group(1)):
                 part = part.strip()
-                if re.match(r"^\d+\s*[\-–]\s*\d+$", part):
-                    a, b = (int(x) for x in re.split(r"[\-–]", part))
+                if re.match(r"^\d+\s*[\-–−~～]\s*\d+$", part):
+                    a, b = (int(x) for x in re.split(r"[\-–−~～]", part))
                     rng = range(min(a, b), max(a, b) + 1)
                 elif part.isdigit():
                     rng = [int(part)]
@@ -572,7 +1056,15 @@ def main() -> int:
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--allow", default="")
     ap.add_argument("--citemap")
+    ap.add_argument("--backbone")
+    ap.add_argument("--verify")
+    ap.add_argument("--only", choices=("verify", "backbone"),
+                    help="只跑该模式、跳过全文结构类检查（分章草稿上做 R4 核对或导连读稿时用）")
     args = ap.parse_args()
+    if args.only == "verify" and not args.verify:
+        ap.error("--only verify 须同时给 --verify <核对记录>")
+    if args.only == "backbone" and not args.backbone:
+        ap.error("--only backbone 须同时给 --backbone <out.md>")
     allow = {a.strip().upper() for a in args.allow.split(",") if a.strip()}
 
     if args.citemap:
@@ -582,20 +1074,46 @@ def main() -> int:
             print(f"[check] 引用映射导出失败：{e}", file=sys.stderr)
             return 2
 
-    f = check(args.md, args.figs_dir, args.quiet)
+    try:
+        f = Findings() if args.only else check(args.md, args.figs_dir, args.quiet)
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"[check] 输入文件打不开：{args.md}（{e}）", file=sys.stderr)
+        return 2
+    rc = 0
+    ran_backbone = bool(args.backbone) and args.only != "verify"
+    ran_verify = bool(args.verify) and args.only != "backbone"
+    if args.backbone and not ran_backbone:
+        print("[check] --only verify：已跳过 --backbone")
+    if args.verify and not ran_verify:
+        print("[check] --only backbone：已跳过 --verify")
+    if ran_backbone:
+        try:
+            export_backbone(args.md, args.backbone, f)
+        except Exception as e:  # noqa: BLE001
+            print(f"[check] 连读稿导出失败：{e}", file=sys.stderr)
+            rc = 2
+    if ran_verify:
+        rc_v = verify_records(args.md, args.verify, f)
+        rc = rc_v if rc_v == 2 else rc
     for item in f.items:
         if args.quiet and item["level"] == "I":
             continue
         print(f"[check] {item['level'][:1]}{item['check'][1:]} L{item['line']}: {item['message']}"
               + (f" | {item['evidence']}" if item["evidence"] and not args.quiet else ""))
     err, warn = f.errors(allow), f.warns()
-    print(f"[check] 结果: 错误 {err} / 警告 {warn} / 检查项 30"
+    n_checks = ((0 if args.only else N_DEFAULT_CHECKS) + (2 if ran_backbone else 0)
+                + (1 if ran_verify else 0))
+    print(f"[check] 结果: 错误 {err} / 警告 {warn} / 检查项 {n_checks}"
           + (f"（豁免：{','.join(sorted(allow))}）" if allow else ""))
     if args.json:
-        with open(args.json, "w", encoding="utf-8") as fh:
-            json.dump({"items": f.items, "errors": err, "warnings": warn,
-                       "allow": sorted(allow)}, fh, ensure_ascii=False, indent=1)
-    return 1 if err else 0
+        try:
+            with open(args.json, "w", encoding="utf-8") as fh:
+                json.dump({"items": f.items, "errors": err, "warnings": warn, "n_checks": n_checks,
+                           "allow": sorted(allow)}, fh, ensure_ascii=False, indent=1)
+        except OSError as e:
+            print(f"[check] JSON 报告写不出：{args.json}（{e}）", file=sys.stderr)
+            return 2
+    return 2 if rc == 2 else (1 if err else 0)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,185 @@
+# grant-writing 内置国际学术会议与期刊分级名单（精简版）——供 scripts/check_refs.py 判定来源等级。
+#
+# 格式：级别[C|J]|规范名|别名1;别名2;…
+#   级别[C|J]：级别 A/B/C 取自 CCF 推荐国际学术会议和期刊目录（2022）；[C] 会议、[J] 期刊。
+#   别名匹配：纯 ASCII 别名按“整词、区分大小写”匹配（如 SOSP、TPDS、MobiCom、Operating Systems Principles）；
+#   含非 ASCII 的别名按“不区分大小写的子串”匹配。
+#
+# 本清单只收录高置信条目（以计算机系统、体系结构、网络、数据库、软件工程、人工智能方向为主，
+# 外加按 Nature/Science 子刊口径计顶刊的少数期刊）。未列入不等于未收录：完整目录以 CCF 官网
+# https://www.ccf.org.cn/Academic_Evaluation/By_category/ 为准；可用 check_refs.py --ccf-list <文件>
+# 覆盖或扩充（格式同本文件）。中文权威期刊名单在 check_refs.py 的 CN_TOP 里，不在此文件。
+# 标注“非 CCF 目录”的条目是该技能按顶刊口径自行计入的，不属于 CCF 目录。
+
+# ---------------- A 类会议 ----------------
+A[C]|AAAI|AAAI;AAAI Conference on Artificial Intelligence
+A[C]|ACL|ACL;Annual Meeting of the Association for Computational Linguistics
+A[C]|ASPLOS|ASPLOS;Architectural Support for Programming Languages and Operating Systems
+A[C]|ACM CCS|ACM CCS;Conference on Computer and Communications Security
+A[C]|CVPR|CVPR;Computer Vision and Pattern Recognition
+A[C]|DAC|DAC;Design Automation Conference
+A[C]|USENIX FAST|USENIX FAST;FAST
+A[C]|FOCS|FOCS;Symposium on Foundations of Computer Science
+A[C]|ESEC/FSE|FSE;ESEC/FSE;European Software Engineering Conference;Symposium on the Foundations of Software Engineering
+A[C]|HPCA|HPCA;High-Performance Computer Architecture;High Performance Computer Architecture
+A[C]|ICML|ICML;International Conference on Machine Learning
+A[C]|ICSE|ICSE;ACM/IEEE International Conference on Software Engineering
+A[C]|ICCV|ICCV;International Conference on Computer Vision
+A[C]|IJCAI|IJCAI;International Joint Conference on Artificial Intelligence
+A[C]|ISCA|ISCA;International Symposium on Computer Architecture
+A[C]|KDD|KDD;SIGKDD;International Conference on Knowledge Discovery and Data Mining
+A[C]|MICRO|MICRO;International Symposium on Microarchitecture
+A[C]|MobiCom|MobiCom;International Conference on Mobile Computing and Networking
+A[C]|NeurIPS|NeurIPS;NIPS;Neural Information Processing Systems
+A[C]|NSDI|NSDI;Networked Systems Design and Implementation
+A[C]|OSDI|OSDI;Operating Systems Design and Implementation
+A[C]|PLDI|PLDI;Programming Language Design and Implementation
+A[C]|POPL|POPL;Principles of Programming Languages
+A[C]|PPoPP|PPoPP;Principles and Practice of Parallel Programming
+A[C]|OOPSLA|OOPSLA;Object-Oriented Programming, Systems, Languages, and Applications;SPLASH Conference
+A[C]|SC|SC;High Performance Computing, Networking, Storage and Analysis
+A[C]|SIGCOMM|SIGCOMM;SIGCOMM Conference
+A[C]|SIGGRAPH|SIGGRAPH;Computer Graphics and Interactive Techniques
+A[C]|SIGIR|SIGIR;Research and Development in Information Retrieval
+A[C]|SIGMOD|SIGMOD;Management of Data
+A[C]|SODA|SODA;Symposium on Discrete Algorithms
+A[C]|SOSP|SOSP;Operating Systems Principles
+A[C]|STOC|STOC;Symposium on Theory of Computing
+A[C]|USENIX ATC|USENIX ATC;USENIX Annual Technical Conference;USENIXATC
+A[C]|USENIX Security|USENIX Security;USENIX Security Symposium
+A[C]|IEEE S&P|IEEE S&P;IEEE Symposium on Security and Privacy
+A[C]|VLDB|VLDB;PVLDB;Very Large Data Bases
+A[C]|ACM MM|ACM MM;ACM Multimedia;International Conference on Multimedia
+A[C]|WWW|WWW;The Web Conference;International World Wide Web Conference
+A[C]|UbiComp|UbiComp;Interactive, Mobile, Wearable and Ubiquitous Technologies
+A[C]|CAV|CAV;Computer Aided Verification
+
+# ---------------- B 类会议 ----------------
+B[C]|ASE|ASE;Automated Software Engineering
+B[C]|AAMAS|AAMAS;Autonomous Agents and Multiagent Systems;Autonomous Agents and Multi-Agent Systems
+B[C]|CoNEXT|CoNEXT;Emerging Networking Experiments and Technologies
+B[C]|DATE|DATE;Design, Automation and Test in Europe
+B[C]|ECCV|ECCV;European Conference on Computer Vision
+B[C]|ECAI|ECAI;European Conference on Artificial Intelligence
+B[C]|EMNLP|EMNLP;Empirical Methods in Natural Language Processing
+B[C]|EuroSys|EuroSys;European Conference on Computer Systems
+B[C]|HPDC|HPDC;High Performance Distributed Computing
+B[C]|ICASSP|ICASSP;Acoustics, Speech and Signal Processing
+B[C]|ICCAD|ICCAD;International Conference on Computer-Aided Design
+B[C]|ICDCS|ICDCS;International Conference on Distributed Computing Systems
+B[C]|ICDE|ICDE;International Conference on Data Engineering
+B[C]|ICNP|ICNP;International Conference on Network Protocols
+B[C]|ICS|ICS;International Conference on Supercomputing
+B[C]|IMC|IMC;Internet Measurement Conference
+B[C]|IPDPS|IPDPS;International Parallel and Distributed Processing Symposium
+B[C]|ISSTA|ISSTA;International Symposium on Software Testing and Analysis
+B[C]|LICS|LICS;IEEE Symposium on Logic in Computer Science
+B[C]|MobiSys|MobiSys;Mobile Systems, Applications, and Services
+B[C]|MSST|MSST;Mass Storage Systems and Technologies
+B[C]|NAACL|NAACL;North American Chapter of the Association for Computational Linguistics
+B[C]|NDSS|NDSS;Network and Distributed System Security
+B[C]|PODC|PODC;Principles of Distributed Computing
+B[C]|PODS|PODS;Principles of Database Systems
+B[C]|RTSS|RTSS;Real-Time Systems Symposium
+B[C]|SenSys|SenSys;Embedded Networked Sensor Systems
+B[C]|SoCC|SoCC;ACM Symposium on Cloud Computing
+B[C]|SPAA|SPAA;Parallel Algorithms and Architectures
+B[C]|SIGMETRICS|SIGMETRICS
+B[C]|INFOCOM|INFOCOM;IEEE International Conference on Computer Communications
+B[C]|MIDDLEWARE|MIDDLEWARE;International Middleware Conference
+B[C]|ICFP|ICFP;International Conference on Functional Programming
+B[C]|ECOOP|ECOOP;European Conference on Object-Oriented Programming
+B[C]|ESOP|ESOP;European Symposium on Programming
+B[C]|CC|International Conference on Compiler Construction
+B[C]|SAS|International Static Analysis Symposium
+B[C]|ICDM|ICDM;International Conference on Data Mining
+B[C]|CIKM|CIKM;Information and Knowledge Management
+B[C]|SDM|SIAM International Conference on Data Mining
+B[C]|WSDM|WSDM;Web Search and Data Mining
+B[C]|RecSys|RecSys;Conference on Recommender Systems
+B[C]|DASFAA|DASFAA;Database Systems for Advanced Applications
+B[C]|ICMR|ICMR;Multimedia Retrieval
+B[C]|ECIR|ECIR;European Conference on Information Retrieval
+B[C]|ICRA|IEEE International Conference on Robotics and Automation
+B[C]|COLING|COLING;International Conference on Computational Linguistics
+
+# ---------------- C 类会议 ----------------
+C[C]|ICPP|ICPP;International Conference on Parallel Processing
+C[C]|IEEE CLUSTER|IEEE CLUSTER;International Conference on Cluster Computing
+C[C]|ICPADS|ICPADS;International Conference on Parallel and Distributed Systems
+C[C]|ICA3PP|ICA3PP;Algorithms and Architectures for Parallel Processing
+C[C]|HPCC|HPCC;High Performance Computing and Communications
+C[C]|NPC|NPC;Network and Parallel Computing
+C[C]|NLPCC|NLPCC;Natural Language Processing and Chinese Computing
+C[C]|PRICAI|PRICAI;Pacific Rim International Conference on Artificial Intelligence
+C[C]|ACCV|ACCV;Asian Conference on Computer Vision
+C[C]|BMVC|BMVC;British Machine Vision Conference
+C[C]|ICONIP|ICONIP;International Conference on Neural Information Processing
+C[C]|PAKDD|Pacific-Asia Conference on Knowledge Discovery and Data Mining;PAKDD
+C[C]|WISE|WISE;Web Information Systems Engineering
+
+# ---------------- A 类期刊 ----------------
+A[J]|IEEE TPDS|IEEE Transactions on Parallel and Distributed Systems;TPDS
+A[J]|IEEE TC|IEEE Transactions on Computers
+A[J]|ACM TOCS|ACM Transactions on Computer Systems
+A[J]|ACM TOPLAS|ACM Transactions on Programming Languages and Systems
+A[J]|IEEE TSE|IEEE Transactions on Software Engineering
+A[J]|IEEE TKDE|IEEE Transactions on Knowledge and Data Engineering
+A[J]|IEEE/ACM ToN|IEEE/ACM Transactions on Networking;ACM Transactions on Networking
+A[J]|IEEE JSAC|IEEE Journal on Selected Areas in Communications;IEEE Journal on Selected Areas in Communication
+A[J]|IEEE TIFS|IEEE Transactions on Information Forensics and Security
+A[J]|IEEE TDSC|IEEE Transactions on Dependable and Secure Computing
+A[J]|JACM|Journal of the ACM
+A[J]|ACM TODS|ACM Transactions on Database Systems
+A[J]|VLDB Journal|The VLDB Journal
+A[J]|TACL|Transactions of the Association for Computational Linguistics
+A[J]|IEEE TCAD|IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems
+A[J]|ACM TOG|ACM Transactions on Graphics
+A[J]|ACM TOIS|ACM Transactions on Information Systems
+A[J]|IEEE TPAMI|IEEE Transactions on Pattern Analysis and Machine Intelligence
+A[J]|IJCV|International Journal of Computer Vision
+A[J]|JMLR|Journal of Machine Learning Research
+A[J]|Artificial Intelligence (journal)|Artificial Intelligence
+A[J]|IEEE TIP|IEEE Transactions on Image Processing
+A[J]|IEEE TIT|IEEE Transactions on Information Theory
+A[J]|Proceedings of the IEEE|Proceedings of the IEEE
+A[J]|Science China Information Sciences|Science China Information Sciences
+# 以下按 Nature/Science 子刊口径计顶刊（非 CCF 目录）
+A[J]|Nature|Nature
+A[J]|Science|Science
+A[J]|Nature Machine Intelligence|Nature Machine Intelligence
+A[J]|Nature Communications|Nature Communications
+A[J]|Nature Electronics|Nature Electronics
+A[J]|Nature Computing|Nature Computing
+A[J]|Science Advances|Science Advances
+A[J]|Science Robotics|Science Robotics
+
+# ---------------- B 类期刊 ----------------
+B[J]|JPDC|Journal of Parallel and Distributed Computing
+B[J]|JSA|Journal of Systems Architecture
+B[J]|JSS|Journal of Systems and Software
+B[J]|STTT|International Journal on Software Tools for Technology Transfer;Software Tools for Technology Transfer
+B[J]|SoSyM|Software and Systems Modeling
+B[J]|IST|Information and Software Technology
+B[J]|IEEE CAL|IEEE Computer Architecture Letters
+B[J]|ACM ToS|ACM Transactions on Storage
+B[J]|DKE|Data and Knowledge Engineering
+B[J]|ACM TKDD|ACM Transactions on Knowledge Discovery from Data
+B[J]|IEEE TMC|IEEE Transactions on Mobile Computing
+B[J]|ACM TOIT|ACM Transactions on Internet Technology
+B[J]|IEEE TNNLS|IEEE Transactions on Neural Networks and Learning Systems
+B[J]|IEEE/ACM TASLP|Transactions on Audio, Speech, and Language Processing
+B[J]|Pattern Recognition (journal)|Pattern Recognition
+B[J]|Neural Networks (journal)|Neural Networks
+B[J]|Computational Linguistics (journal)|Computational Linguistics
+B[J]|Distributed Computing (journal)|Distributed Computing
+B[J]|SIAM Journal on Computing|SIAM Journal on Computing
+B[J]|Journal of Computer and System Sciences|Journal of Computer and System Sciences
+B[J]|ACM TWEB|ACM Transactions on the Web
+
+# ---------------- C 类期刊 ----------------
+C[J]|Parallel Computing (journal)|Parallel Computing
+C[J]|Future Generation Computer Systems|Future Generation Computer Systems
+C[J]|Journal of Supercomputing|The Journal of Supercomputing;Journal of Supercomputing
+C[J]|IEEE Transactions on Cloud Computing|IEEE Transactions on Cloud Computing
+C[J]|Neurocomputing|Neurocomputing
