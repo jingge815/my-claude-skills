@@ -32,24 +32,40 @@
     C08 标题层级体例         通则 1（## 一、 → ### （一） → #### 1． → ##### 1.1；报告正文等固定栏目不编号）
     C09 字数双口径           通则 17（汉字按字符计，不含标题与图注；论证正文 / 全文双口径）；nsfc2026 另报三块字数占比（范本约 24 / 30 / 43，通则 18）
     C10 引用首现顺序         writing-sections.md 参考文献（T1）；阶段 7「每轮重跑机械校验」的引用首现顺序与参考文献一致性
-    C11 口径一致             原则 7 口径唯一（论文篇数 / 原型套数 / 报告份数；专利 / 软著 / 标准 / 学生四类只在年度计划块外比）
+    C11 口径一致             原则 7 口径唯一（论文篇数 / 原型套数 / 报告份数；专利 / 软著 / 标准 / 学生四类只在年度计划块外比；
+                            摘要不列成果数量，不参与对账，误列由 C28 报 E）
     C12 分类命名一致         T3 方法分类版现状（分类维度与量词一致）；可选句式检查，--style formula 启用
     C13 研究内容时态         原则 1 研究性重构；阶段 5 写作规范的时态要求（研究内容写拟开展）
     C14 风险措辞             原则 10 风险写成可控可克服的；可选句式检查，--style formula 启用
     C15 周期段结构           T3 研究周期四阶段版；可选句式检查，--style formula 启用
     C16 研究目标结构         T3 研究目标总目标四句版；可选句式检查，--style formula 启用
-    C17 术语一致             阶段 7 术语审查（同一概念全文用词唯一）；--spine 时统计主线一句话复现次数
+    C17 术语一致             阶段 7 术语审查（同一概念全文用词唯一）；--spine 时统计轴短语的复现：
+                            整句逐字 >1 处或轴短语 >20 字且无递进连接记 W，轴的内容词不足 3 次记 I
     C18 图片分辨率           T1 清单第 3 条；figures.md（版心 16cm，宽 ≥1400px）
-    C19 段落长度             通则 3（单段 ≤400 字，450 为硬上限；摘要 ≤400 字，NSFC 2026 默认）；通则 10（单句 ≤100 字）
+    C19 段落长度             通则 3（单段 ≤400 字，450 为硬上限；摘要 ≤400 字，NSFC 2026 默认，超限 E）；通则 10（单句 ≤100 字）
     C20 摘要位置             默认章节顺序（摘要单列，放在正文之前）；通则 1
     C21 AI 味措辞            原则 15 去 AI 味；通则 16（堆砌词 W 级、破折号上限、冒号+括号小标题句法）
-    C22 对应链               原则 2 一一对应；阶段 3 落盘 03-对应链.csv、5a/5b 回填；CSV 缺失为 E（豁免时 --allow C22 并在质量自检说明）；
-                            旧九列与新十一列表头均可用：各列非空、承诺类别合法、新表头左端类型 T/L、术语在正文可找到
+    C22 对应链               原则 2 同名同序；阶段 3 落盘 03-对应链.csv、5a/5b 回填；CSV 缺失为 E（豁免时 --allow C22 并在质量自检说明）；
+                            旧九列与新十一列表头均可用：各列非空、承诺类别合法、新表头左端类型 T/L、术语在正文可找到；
+                            新十一列另查同名（研究内容条目在“研究方案”块同名出现）同序（各列术语在各自块内按行序出现），不符 W
     C23 年度产出求和         原则 7 口径唯一；年度计划块内论文/专利/标准/学生各段之和须等于预期结果块的范围
     C24 研究基础四小节       nsfc2026：研究基础块须含 可行性 / 工作条件 / 正在承担 / 完成国家自然科学基金 四小节（豁免 --allow C24）
     C25 强调标记             只允许 {{b}}{{/b}}（蓝色加粗）与 {{u}}{{/u}}（下划线）；逐行配对，正文内汉字占比 蓝 >10% / 线 >8% 记 W
     C26 官方提纲逐字保留     nsfc2026：（一）～（四）一级标题齐全，（一）（二）后括号提示逐字一致，报告正文说明句在位
     C27 预算明细求和         预算块内科目行与『（n）…= N 万元』明细行之和、直接费用合计 ≈ 设备费+业务费+劳务费（W 级）
+    C28 摘要三段式           用户规定的固定写法，交付硬条件（writing-sections 摘要）：1 句背景与严重问题 → 聚焦/利用/结合/构建＋在此基础上
+                             → 1 到 2 句“不仅…还能为…”。E：研究对象或主线总述句、逐条列研究内容、罗列成果数量、句链要素缺失；
+                             用户另有要求时在格式说明记录并 --allow C28
+    C29 数字与归纳           writing-rules 6/16/19、writing-sections 研究意义与归纳句：
+                             E：研究意义单段数字 >4 或全节 >6；结构预告句（本项目设/分为/按/围绕 N 个…、N 类…机制、
+                                句首“N 条研究内容…”）；研究意义里的“N 类成果/N 个方面”式纯结构计数；
+                             W：数字脚手架密度超过范本 2 倍（范本约 0.2 次/千字）；研究意义里“N 个因素”式对象计数；
+                             --style formula 时 T3 公式的“分为 N 类：”句不报
+    C30 元话语与括号         writing-rules 20（原则 21）：E：“对应/一一对应/据此承接/（对应研究内容X）”元话语、“见 X 节/相应研究面/如前所述”
+                             交叉引用、内部编号泄漏（RC1/KSQ1/难点 N/P07 p3）；
+                             W：解释性括号（白名单之外）密度 >1 次/千字、单段 >2 处、单处 ≥30 字
+    C31 冒号与形状基线       E：槽位标签冒号（本质是：/现状是：/参照对象：/验证或证伪：…）、“围绕…这一主线”包装句；
+                             W：冒号密度 >3 次/千字（范本约 1.4）、段首冒号总起 >3 段；I：冒号/括号/数字脚手架密度对照范本基线
 
 本脚本只做可脚本化的「机械校验」；T1 与 T2 两张清单的内容级审查与文字校对由审查员 / 校对员子 agent 按
 references/stage-6-verify.md 执行，主 agent 只看本脚本的退出码与子 agent 的落盘记录。
@@ -74,6 +90,8 @@ CHECKS: list[tuple[str, str]] = [
     ("C17", "术语一致"), ("C18", "图片分辨率"), ("C19", "段落长度"), ("C20", "摘要位置"),
     ("C21", "AI 味措辞"), ("C22", "对应链"), ("C23", "年度产出求和"), ("C24", "研究基础四小节"),
     ("C25", "强调标记"), ("C26", "官方提纲逐字保留"), ("C27", "预算明细求和"),
+    ("C28", "摘要三段式"), ("C29", "数字与归纳"),
+    ("C30", "元话语与括号"), ("C31", "冒号与形状基线"),
 ]
 CHECK_TITLE = dict(CHECKS)
 STYLE_CHECKS = ("C12", "C14", "C15", "C16")   # 可选句式检查：--style formula 未开时各只给一条 I 级提示
@@ -687,7 +705,8 @@ def check_c11(ctx: Ctx) -> list[Finding]:
     hits = _quant_hits(ctx, "篇")
     sections: list[tuple[str, str, int, list[tuple[int, int, str]]]] = []
     heads: dict[str, int] = {}
-    for name in ("摘要", "研究目标", "成果", "周期"):
+    # 摘要不列成果数量（原则 7），不参与对账；误列由 C28 报 E
+    for name in ("研究目标", "成果", "周期"):      # 年度计划与预期结果的产出求和由 C23 负责（带区间处理），这里不重复
         rng = ctx.section(name)
         if rng is None:
             continue
@@ -953,11 +972,14 @@ TERM_GROUPS = [("软件栈", "系统栈", "系统", "平台"), ("原型", "原�
                ("语义等价", "等价性", "等价"), ("论文", "文章")]
 SPINE_LINE_RE = re.compile(r"^\s*[-*]?\s*主线一句话[：:]\s*(.+)$", re.M)   # 02-主线脉络.md 头部元信息行
 MD_MARK_RE = re.compile(r"[*_`]+")
-SPINE_MIN = 5                 # 主线一句话在正文非标题行的最少复现次数（spine.md）
+SPINE_MAX = 20                # 主线一句话（轴短语）字数上限：轴的压缩，不是题目复述
+SPINE_SPLIT_RE = re.compile(r"\s*(?:→|->|—>|➔|⇒|到|、|，|,|；|;)\s*")
+SPINE_WORD_MIN = 3            # 轴的每个内容词在正文非标题行的最少出现次数（现状导语、研究思路、技术路线、创新、可行性）
+SPINE_VERBATIM_MAX = 1        # 整句逐字出现次数上限（整句最多在题目出现 1 次）
 
 
 def spine_findings(ctx: Ctx) -> list[Finding]:
-    """--spine：读主线一句话，统计其在正文非标题行的复现次数。"""
+    """--spine：读主线一句话（轴短语），统计整句逐字复现与各内容词在正文的复现次数。"""
     path = ctx.spine_path
     phrase: str | None = None
     reason = f"{path} 不存在"
@@ -970,10 +992,20 @@ def spine_findings(ctx: Ctx) -> list[Finding]:
                 phrase, reason = None, f"{path.name} 的主线一句话仍为『待定』"
     if phrase is None:
         return [Finding("C17", "I", None, f"未提供主线一句话，跳过（{reason}）")]
-    n = sum(re.sub(r"\s+", "", ctx.lines[i]).count(phrase) for i in ctx.body_indices if ctx.kinds[i] != "heading")
-    out = [Finding("C17", "I", None, f"主线一句话复现 {n} 处（『{clip(phrase, 40)}』）")]
-    if n < SPINE_MIN:
-        out.append(Finding("C17", "I", None, f"复现不足 {SPINE_MIN} 处（摘要、现状导语、技术路线、创新首条、可行性首条至少各复现一次）"))
+    body = [re.sub(r"\s+", "", ctx.lines[i]) for i in ctx.body_indices if ctx.kinds[i] != "heading"]
+    n = sum(line.count(phrase) for line in body)
+    words = [w for w in SPINE_SPLIT_RE.split(phrase) if len(w) >= 2 and w != "待定"]
+    counts = {w: sum(line.count(w) for line in body) for w in words}
+    out = [Finding("C17", "I", None, "主线（轴）内容词复现：" + "、".join(f"{w}×{c}" for w, c in counts.items())
+                   + f"；整句逐字 {n} 处")]
+    if len(phrase) > SPINE_MAX:
+        out.append(Finding("C17", "W", None, f"主线一句话 {len(phrase)} 字且无递进连接，像是题目复述；改为轴短语（≤{SPINE_MAX} 字，"
+                                             f"〈内容词1〉→〈内容词2〉→〈内容词3〉），同口径复现指轴的内容词在位，不是整句照抄"))
+    if n > SPINE_VERBATIM_MAX:
+        out.append(Finding("C17", "W", None, f"主线一句话整句逐字出现 {n} 处，超过 {SPINE_VERBATIM_MAX} 处；逐字粘贴是 AI 味，换语法形式让轴的内容词自然复现"))
+    low = [w for w, c in counts.items() if c < SPINE_WORD_MIN]
+    if low:
+        out.append(Finding("C17", "I", None, f"轴内容词复现不足 {SPINE_WORD_MIN} 处：{'、'.join(low)}（现状导语、研究思路、技术路线、创新首条、可行性首条至少各一次）"))
     return out
 
 
@@ -1032,7 +1064,7 @@ def check_c19(ctx: Ctx) -> list[Finding]:
         n = cjk_count(ctx.lines[i])
         if abs_rng and abs_rng[0] <= i < abs_rng[1]:
             if n > ctx.abstract_limit:
-                out.append(Finding("C19", "W", i + 1, f"摘要 {n} 字，超过 {ctx.abstract_limit} 字上限", clip(ctx.lines[i])))
+                out.append(Finding("C19", "E", i + 1, f"摘要 {n} 字，超过 {ctx.abstract_limit} 字上限（T1 硬门禁，不能交付）", clip(ctx.lines[i])))
             continue
         if n > PARA_LIMIT:
             out.append(Finding("C19", "W", i + 1, f"段落 {n} 字，超过 {PARA_LIMIT} 字上限（写作规范单段 ≤400 字），拆分或压缩", clip(ctx.lines[i])))
@@ -1177,8 +1209,39 @@ def check_c22(ctx: Ctx) -> list[Finding]:
             term = longest_term(row[header.index(name)])
             if term and term not in compact:
                 out.append(Finding("C22", "E", None, f"对应链『{rid}』的「{name}」术语『{term}』未在正文出现，须与正文逐字一致"))
+    # 同名同序（原则 2 的正文呈现方式，正文不写“对应”）：研究内容条目在“研究方案”块同名出现；
+    # 各列术语在自己的块内按对应链行序先后出现。对应靠名称与顺序看出来，不靠标签。
+    if is_v2:
+        rows_norm = [[c.strip() for c in raw] for raw in data[1:]]
+        row_ids = [r[0] for r in rows_norm]
+        plan_rng = ctx.block(("研究方案",))
+        plan_compact = re.sub(r"\s+", "", "\n".join(ctx.lines[i] for i in range(*plan_rng))) if plan_rng else ""
+        for rid, row in zip(row_ids, rows_norm):
+            term = longest_term(row[header.index("研究内容条目")])
+            if len(term) >= 2 and term != "无" and plan_compact and term not in plan_compact:
+                out.append(Finding("C22", "W", None, f"对应链『{rid}』的研究内容『{clip(term, 24)}』未在“研究方案”块以同名出现；方案小节标题直接用研究内容名称（同名同序）"))
+        for col, keys in (("科学问题成分", ("关键科学问题",)), ("研究内容条目", ("主要研究内容",)),
+                          ("方案或路线支撑", ("研究方案",)), ("目标或成果条目", ("预期研究结果",))):
+            rng = ctx.block(keys)
+            if not rng:
+                continue
+            seq: list[tuple[str, str, int]] = []
+            seen_terms: set[str] = set()
+            for rid, row in zip(row_ids, rows_norm):
+                term = longest_term(row[header.index(col)])
+                if len(term) < 2 or term == "无" or term in seen_terms:
+                    continue          # 多条线索指向同一条内容时只看该术语第一次出现的位置
+                seen_terms.add(term)
+                pos = next((i for i in range(rng[0], rng[1]) if term in ctx.lines[i]), None)
+                if pos is not None:
+                    seq.append((rid, term, pos))
+            flipped = [(seq[k][1], seq[k + 1][1]) for k in range(len(seq) - 1) if seq[k + 1][2] < seq[k][2]]
+            if flipped:
+                out.append(Finding("C22", "W", None, f"对应链「{col}」列的行序与正文出现顺序不一致（同名同序）："
+                                                     f"{'；'.join(f'「{clip(a, 14)}」排在「{clip(b, 14)}」之后' for a, b in flipped[:3])}；调整正文顺序或对应链行序"))
     if not out:
-        out = [Finding("C22", "I", None, f"对应链 {len(data) - 1} 行（不含表头），{'十一' if is_v2 else '九'}列校验全部通过")]
+        out = [Finding("C22", "I", None, f"对应链 {len(data) - 1} 行（不含表头），{'十一' if is_v2 else '九'}列校验全部通过"
+                                          + ("，同名同序一致" if is_v2 else ""))]
     return out
 
 
@@ -1404,8 +1467,309 @@ def check_c27(ctx: Ctx) -> list[Finding]:
     return out
 
 
+# ---------------------------------------------------------------- C28 摘要三段式
+ABS_OBJECT_RE = re.compile(r"(?:以.{0,80}为(?:研究)?对象|围绕.{0,120}主线|主线开展研究|研究对象是)")
+ABS_LAYER_RE = re.compile(r"(?:机理层|方法层|规律层|研究内容\s*[123一二三]|第[一二三]个?研究内容|首先[^。；]{8,}；\s*然后|一是[^。；]{4,}[；。]\s*二是)")
+ABS_RESULT_RE = re.compile(r"(?:预期发表|发表.{0,12}论文\s*[0-9一二三四五六七八九十]+\s*篇|论文\s*[0-9一二三四五六七八九十]+\s*篇"
+                           r"|专利\s*[0-9一二三四五六七八九十]+\s*项|(?:硕士|博士|研究生)\s*[0-9一二三四五六七八九十]+\s*名"
+                           r"|工具集\s*[0-9一二三四五六七八九十]+\s*套|报告\s*[0-9一二三四五六七八九十]+\s*份)")
+ABS_CHAIN = (("聚焦", "聚焦"), ("利用", "利用"), ("结合", "结合"), ("构建|建立", "构建或建立"), ("在此基础上", "在此基础上"))
+ABS_MEANING_RE = re.compile(r"(?:不仅|还将为|还会为|还能为|将为|还将)")
+
+
+def check_c28(ctx: Ctx) -> list[Finding]:
+    """摘要三段式（用户规定的固定写法，交付硬条件）：1 句背景与严重问题 → 聚焦/利用/结合/构建＋在此基础上
+    → 1 到 2 句“不仅…还能为…”。E：研究对象或主线总述句、逐条列研究内容、罗列成果数量、句链要素缺失。"""
+    rng = ctx.section("摘要")
+    if rng is None:
+        return [Finding("C28", "I", None, "无摘要节，跳过（C20 报位置）")]
+    start, end = rng
+    idxs = [i for i in range(start, end)
+            if ctx.kinds[i] in ("para", "list") and not ctx.lines[i].lstrip().startswith("关键词")]
+    if not idxs:
+        return [Finding("C28", "I", None, "摘要节无正文行，跳过")]
+    text = "\n".join(ctx.lines[i] for i in idxs)
+    text = re.sub(r"\{\{/?[bu]\}\}", "", text)          # 强调标记
+    text = re.sub(r"[*_`]", "", text)                    # markdown 行内标记
+    out: list[Finding] = []
+    m = ABS_OBJECT_RE.search(text)
+    if m:
+        out.append(Finding("C28", "E", idxs[0] + 1,
+                           f"摘要出现研究对象或主线总述句『{clip(m.group(0), 30)}』；摘要不写“以…为研究对象”“围绕…主线”，第 2 部分直接从聚焦/利用/结合/构建写起"))
+    m = ABS_LAYER_RE.search(text)
+    if m:
+        out.append(Finding("C28", "E", idxs[0] + 1,
+                           f"摘要逐条列研究内容『{clip(m.group(0), 20)}』；压缩为“聚焦/利用/结合/构建”句链加“在此基础上”一句"))
+    m = ABS_RESULT_RE.search(text)
+    if m:
+        out.append(Finding("C28", "E", idxs[0] + 1,
+                           f"摘要罗列成果数量『{clip(m.group(0), 24)}』；成果数量只在预期研究结果、年度计划、研究基础对账"))
+    missing = [label for pat, label in ABS_CHAIN if not re.search(pat, text)]
+    if missing:
+        out.append(Finding("C28", "E", idxs[0] + 1,
+                           f"摘要句链缺要素：{'、'.join(missing)}；固定写法是“聚焦 xxx，利用 xxx，结合 xxx，构建 xxx。在此基础上，xxx。”"))
+    if not ABS_MEANING_RE.search(text):
+        out.append(Finding("C28", "E", idxs[0] + 1, "摘要未检出意义句（“研究成果不仅 xxx，还能为 xxx”），用 1 到 2 句收尾"))
+    if not out:
+        out = [Finding("C28", "I", None, "摘要三段式要素在位（无研究对象总述、无逐条研究内容、无成果数量；聚焦/利用/结合/构建/在此基础上/意义句齐）；句子功能由评审员复核")]
+    return out
+
+
+# ---------------------------------------------------------------- C29 数字与归纳
+NUM_RE = re.compile(r"\d+(?:\.\d+)?\s*(?:%|倍|EFLOPS|万吨|吨|亿个|亿|万个|万|项|台|个|名|份|小时|机时|篇|套|次|张|卡|节点)")
+NUMERAL = r"(?:\d+|[二两三四五六七八九十]+|一[二三四五六七八九十]+)"   # 不收单独的“一”（一种/一个是不定冠词，不是计数）
+CLASSIFIER = r"(?:类|个|条|项|种|级|重|方面|部分|大|组|层)"
+PURE_STRUCT = r"(?:成果|方面|研究面|难点|层次|层级|目标|内容|结果|环节|维度|思路|阶段|风险|步骤|模块|部分)"
+OBJECT_NOUN = r"(?:方法|工作|机制|方案|方向|因素|条件|情形|问题|基元|做法|技术|路线)"
+GAP = r"[^，。；：、（）\n]"
+# 结构预告句（范本 0 处，一律改写）：(a) 主语 + 动词 + 数量词；(b) 提示动词 + 数量词 + 结构名词；(c) 数量词 + 结构名词 + 组织类动词
+ANNOUNCE_SUBJ_RE = re.compile(
+    rf"(?:本项目|本课题|本申请|本研究|总目标|研究目标|研究内容|研究方案|预期结果|研究思路|技术路线|难点|风险)"
+    rf"[^。；\n]{{0,16}}?(?:设|分为|分成|划分为|分解为|按|围绕|形成|提出|包括|包含|涵盖|组织|展开|归入|分述|推进)"
+    rf"\s*{NUMERAL}\s*{CLASSIFIER}(?={GAP}{{0,8}}?{PURE_STRUCT}|[，。；：、（）\n]|$)")
+ANNOUNCE_CUE_RE = re.compile(
+    rf"(?:设|分为|分成|划分为|分解为|归入|分述|沿|给出|出现|包括|包含|涵盖)\s*{NUMERAL}\s*{CLASSIFIER}{GAP}{{0,14}}?(?:{PURE_STRUCT}|{OBJECT_NOUN})")
+ANNOUNCE_POST_RE = re.compile(rf"{NUMERAL}\s*{CLASSIFIER}{GAP}{{0,8}}?{PURE_STRUCT}(?:组织|展开|推进|分述|开展|进行|形成|递进|如下)")
+ANNOUNCE_INIT_RE = re.compile(rf"^\s*{NUMERAL}\s*{CLASSIFIER}{GAP}{{0,10}}?{PURE_STRUCT}")
+SCAFFOLD_RE = re.compile(rf"{NUMERAL}\s*{CLASSIFIER}{GAP}{{0,6}}?(?:{PURE_STRUCT}|{OBJECT_NOUN})")
+FORMULA_CUES = ("分为", "分成", "划分为")     # T3 旧公式的分类句（--style formula 启用时不报）
+SCAFFOLD_DENSITY_MAX = 0.6   # 次/千字；范本人工计数约 0.2（exemplar-profile.md 措辞形状基线），超过范本 2 倍提示
+
+
+def _text_lines(ctx: Ctx) -> list[int]:
+    """正文文本行（段落与列表；不含标题、图表题、表格、官方提示行）。"""
+    out = []
+    for i in ctx.body_indices:
+        if ctx.kinds[i] not in ("para", "list"):
+            continue
+        s = ctx.lines[i].strip()
+        if s.startswith("（") and s.endswith("）"):
+            continue
+        out.append(i)
+    return out
+
+
+def _plain(line: str) -> str:
+    """去掉强调与 markdown 行内标记、段首缩进。"""
+    return re.sub(r"[*_`]", "", re.sub(r"\{\{/?[bu]\}\}", "", line)).strip()
+
+
+def check_c29(ctx: Ctx) -> list[Finding]:
+    """数字与归纳：研究意义数字上限（E）、结构预告句（E）、数字脚手架密度（W）。"""
+    out: list[Finding] = []
+    formula = ctx.style == "formula"
+    rng = ctx.block(("研究意义",))
+    if rng:
+        idxs = [i for i in range(*rng) if ctx.kinds[i] in ("para", "list")]
+        nums: list[str] = []
+        for i in idxs:
+            found = NUM_RE.findall(ctx.lines[i])
+            nums.extend(found)
+            if len(found) > 4:
+                out.append(Finding("C29", "E", i + 1,
+                                   f"研究意义单段数字 {len(found)} 个，超过 4 个上限；单段不超过 4 个、全节不超过 6 个，删掉不改变判断的数字",
+                                   "、".join(found[:8])))
+        if len(nums) > 6:
+            out.append(Finding("C29", "E", idxs[0] + 1 if idxs else None,
+                               f"研究意义数字 {len(nums)} 个，超过 6 个上限；第 1 段强数字 ≤4、全节 ≤6，只留成对或带后果的强数字",
+                               "、".join(nums[:12])))
+        # 研究意义里不用数字给论述搭架子：纯结构计数（N 类成果/N 个方面）E，对象计数（N 个因素）W
+        pure, obj = [], []
+        for i in idxs:
+            line = _plain(ctx.lines[i])
+            for m in SCAFFOLD_RE.finditer(line):
+                head = re.match(rf"\s*{NUMERAL}\s*{CLASSIFIER}", m.group(0)).group(0)
+                rest = m.group(0)[len(head):]
+                (pure if re.fullmatch(rf"{GAP}{{0,6}}{PURE_STRUCT}", rest) else obj).append((i + 1, m.group(0)))
+        if pure:
+            out.append(Finding("C29", "E", pure[0][0], f"研究意义出现纯结构计数 {len(pure)} 处：{'、'.join(clip(t, 16) for _, t in pure[:5])}；范本 0 处，用内容名词叙述，不用数字搭架子"))
+        if obj:
+            out.append(Finding("C29", "W", obj[0][0], f"研究意义出现对象计数 {len(obj)} 处：{'、'.join(clip(t, 16) for _, t in obj[:5])}；数字只作名称后的同位语，不当主语"))
+
+    lines = _text_lines(ctx)
+    announce: list[Finding] = []
+    for i in lines:
+        raw = ctx.lines[i]
+        line = _plain(raw)
+        for m in ANNOUNCE_SUBJ_RE.finditer(line):
+            if formula and any(c in m.group(0) for c in FORMULA_CUES):
+                continue
+            announce.append(Finding("C29", "E", i + 1, f"结构预告句『{clip(m.group(0), 30)}』；不写“设/分为/按/围绕 N 个…”，名称并列或直接分述", snippets(line, m.start())))
+        for m in ANNOUNCE_CUE_RE.finditer(line):
+            if formula and any(c in m.group(0) for c in FORMULA_CUES):
+                continue
+            announce.append(Finding("C29", "E", i + 1, f"结构预告句『{clip(m.group(0), 30)}』；用内容名词逐项描述，不先报数", snippets(line, m.start())))
+        for m in ANNOUNCE_POST_RE.finditer(line):
+            announce.append(Finding("C29", "E", i + 1, f"结构预告句『{clip(m.group(0), 30)}』；去掉计数，直接说各部分怎么衔接", snippets(line, m.start())))
+        for sent in split_sentences(line):
+            if ANNOUNCE_INIT_RE.match(sent) and not (formula and any(c in sent[:12] for c in FORMULA_CUES)):
+                announce.append(Finding("C29", "E", i + 1, f"句首计数作主语『{clip(sent, 30)}』；改成以内容名称为主语的句子", clip(sent, 40)))
+    if announce:
+        out.append(Finding("C29", "E", None, f"结构预告句共 {len(announce)} 处（逐处列出）；范本 0 处，一律改写"))
+        out.extend(announce)
+
+    body_cjk = sum(cjk_count(ctx.lines[i]) for i in lines)
+    scaffolds = sum(len(SCAFFOLD_RE.findall(_plain(ctx.lines[i]))) for i in lines)
+    density = scaffolds / body_cjk * 1000 if body_cjk else 0.0
+    if density > SCAFFOLD_DENSITY_MAX:
+        out.append(Finding("C29", "W", None, f"数字脚手架密度 {density:.1f} 次/千字（{scaffolds} 处），超过 {SCAFFOLD_DENSITY_MAX}（范本约 0.2）；归纳句用名称并列，数字至多作名称后的同位语"))
+    if not out:
+        out = [Finding("C29", "I", None, f"数字与归纳：未命中（数字脚手架密度 {density:.1f} 次/千字）")]
+    return out
+
+
+# ---------------------------------------------------------------- C30 元话语与括号
+META_CORR_RE = re.compile(r"对应(?:于)?\s*(?:研究内容|科学问题|研究难点|研究目标|研究成果|研究方案|章节)"
+                          r"|与\s*(?:研究内容|科学问题|研究难点|研究目标|研究成果|研究方案).{0,8}对应"
+                          r"|一一对应|一一映射|映射(?:到)?\s*(?:研究内容|科学问题|研究难点|研究目标|研究成果|章节)"
+                          r"|据此承接|该问题对应|逐条对应|依次对应|（\s*对应[^）]*）")
+META_XREF_RE = re.compile(r"见\s*\d\.\d\s*节|节相应研究面|相应研究面|如前所述|详见|下文将|见上文|见前文|前文所述|后文将|见\s*上文")
+INTERNAL_ID_RE = re.compile(r"(?<![A-Za-z0-9])(?:RC|KSQ|KS)\s*\d{1,2}(?![0-9A-Za-z])"
+                            r"|难点\s*[0-9一二三四五六七八九十]+\s*(?:的|：|:|与|和|，|。|；)"
+                            r"|(?<![A-Za-z0-9])P\d{2}\s*p\d")
+PAREN_UNITS = set("年月日万倍个次台套项篇名张卡时点秒米吨升版页条种类级档维层节点度分人次轮")
+PAREN_DENSITY_MAX = 1.0     # 解释性括号 次/千字（范本人工计数约 0.5）
+PAREN_PARA_MAX = 2
+PAREN_LONG = 30
+META_ADVICE = {
+    "“对应/映射/承接”元话语": "对应关系只放 03-对应链.csv/方案对照表，正文靠同名同序的对象、机理、产出衔接",
+    "交叉引用元话语": "正文不写“见 X 节/相应研究面/如前所述”，把要说的内容直接写在该写的地方",
+    "内部编号泄漏": "资料库编号、线索编号、难点编号只用于内部文件，正文用研究内容与科学问题的名称",
+}
+
+
+def paren_kind(inner: str) -> str:
+    """括号内容归类：引称 / 简称 / 缩写首现 / 编号 / 数值单位 为合法括号，其余为“解释”。"""
+    s = inner.strip()
+    if not s:
+        return "空括号"
+    if re.match(r"^(?:图|表|见|第|附录|注)", s) and len(s) <= 16:
+        return "引称"
+    if re.match(r"^(?:以下简称|简称|下称|又称|即)", s):
+        return "简称"
+    if re.fullmatch(r"[A-Z][A-Za-z0-9\-]{1,9}", s) or re.fullmatch(r"[A-Za-z][A-Za-z0-9\-]+ [一-鿿]{2,10}", s):
+        return "缩写首现"
+    if re.match(r"^(?:发明专利|实用新型|专利|软件著作权|软著|著作权|授权专利|标准号|DOI)", s):
+        return "编号"
+    if not re.search(r"[，。；：,;:]", s):
+        if re.search(r"\d", s) and cjk_count(s) <= 8:
+            return "数值单位"
+        cjk = "".join(re.findall(r"[一-鿿]", s))
+        if cjk and all(ch in PAREN_UNITS for ch in cjk):
+            return "数值单位"
+    return "解释"
+
+
+def check_c30(ctx: Ctx) -> list[Finding]:
+    """元话语与括号（原则 21）：元话语、交叉引用、内部编号逐处 E；解释性括号密度与段内数量 W。"""
+    hits: dict[str, list[tuple[int, str]]] = {k: [] for k in META_ADVICE}
+    explain: list[tuple[int, str]] = []
+    for i in _text_lines(ctx):
+        line = ctx.lines[i]
+        for m in META_CORR_RE.finditer(line):
+            hits["“对应/映射/承接”元话语"].append((i + 1, m.group(0)))
+        for m in META_XREF_RE.finditer(line):
+            hits["交叉引用元话语"].append((i + 1, m.group(0)))
+        for m in INTERNAL_ID_RE.finditer(line):
+            hits["内部编号泄漏"].append((i + 1, m.group(0)))
+        for m in re.finditer(r"（([^（）]*)）", line):
+            if paren_kind(m.group(1)) in ("解释", "空括号"):
+                explain.append((i + 1, m.group(0)))
+    out: list[Finding] = []
+    for title, advice in META_ADVICE.items():
+        if hits[title]:
+            out.append(Finding("C30", "E", None, f"正文{title}共 {len(hits[title])} 处（逐处列出）；{advice}"))
+            out.extend(Finding("C30", "E", l, f"{title}『{clip(t, 30)}』", snippets(ctx.lines[l - 1], 0, 40)) for l, t in hits[title])
+    if explain:
+        body_cjk = sum(cjk_count(ctx.lines[i]) for i in _text_lines(ctx))
+        density = len(explain) / body_cjk * 1000 if body_cjk else 0.0
+        out.append(Finding("C30", "W", explain[0][0],
+                           f"解释性括号 {len(explain)} 处（{density:.1f} 次/千字，范本约 0.5）：{'、'.join(f'L{l}「{clip(t, 28)}」' for l, t in explain[:6])}；"
+                           f"解释改成“其中…是…”“这里，xxx 是 xxx”或逗号分句，括号只留单位、缩写首现、图表引称、简短数值"))
+        by_line: dict[int, int] = {}
+        for l, _ in explain:
+            by_line[l] = by_line.get(l, 0) + 1
+        dense = [(l, n) for l, n in by_line.items() if n > PAREN_PARA_MAX]
+        if dense:
+            out.append(Finding("C30", "W", dense[0][0], f"{len(dense)} 段的解释性括号超过 {PAREN_PARA_MAX} 处：{'、'.join(f'L{l}×{n}' for l, n in dense[:6])}"))
+        long_ones = [(l, t) for l, t in explain if len(t) - 2 >= PAREN_LONG]
+        if long_ones:
+            out.append(Finding("C30", "W", long_ones[0][0], f"单处 ≥{PAREN_LONG} 字的解释性长括号 {len(long_ones)} 处：L{long_ones[0][0]}「{clip(long_ones[0][1], 40)}」；改写成句子"))
+    if not out:
+        out = [Finding("C30", "I", None, "元话语与括号：未命中元话语、交叉引用、内部编号与解释性括号")]
+    return out
+
+
+# ---------------------------------------------------------------- C31 冒号与形状基线
+LABEL_COLON_RE = re.compile(r"(?:本质是|本质在于|现状是|现状为|现状未明|意义在于|意义是|原因在于|关键在于|核心在于|重点在于"
+                            r"|参照对象|相对谁|不同在哪|为什么重要|怎么验证|如何验证|验证或证伪|重要性|差异|对象与数据|基线与重复"
+                            r"|参数梯度|手段与平台|平台为|输出为|偏离常规处|风险与应对|对应关系|对应为|关系如下|总目标是"
+                            r"|研究思路|研究内容|研究方案|预期成果|创新点|可行性|难点)[：:]")
+# 论断句或“按…组织”后接冒号引出展开：冒号总起（范本 0 处）
+ASSERT_COLON_RE = re.compile(r"(?:是|在于|系)[^，。；：、]{4,}[：:]|(?:按|从|围绕|针对|沿)[^：:。；]{0,30}(?:组织|展开|分述|归纳|总结|推进)[：:]")
+WRAPPER_RE = re.compile(r"围绕[^。；\n]{0,80}?这一?主线|围绕[^。；\n]{0,60}?主线开展")
+BOLD_LABEL_RE = re.compile(r"\*\*[^*]{2,40}[：:]\*\*")
+BOLD_LABEL_B_RE = re.compile(r"\{\{b\}\}[^{}]{2,40}[：:]\{\{/b\}\}")
+LIST_INTRO_RE = re.compile(r"(?:如下所示|如下|下列|以下[^：:\n]{0,8}|开展相关研究)\s*[：:]\s*$")
+PARA_COLON_RE = re.compile(r"^[^：:。；]{2,30}[：:]")
+# 措辞形状基线（范本人工计数，次/千字，见 exemplar-profile.md）与提示线
+BASELINE = {"冒号": 1.4, "解释性括号": 0.5, "数字脚手架": 0.2}
+LIMITS = {"冒号": 3.0, "解释性括号": PAREN_DENSITY_MAX, "数字脚手架": SCAFFOLD_DENSITY_MAX}
+PARA_COLON_MAX = 3
+
+
+def check_c31(ctx: Ctx) -> list[Finding]:
+    """冒号与形状基线：槽位标签冒号、论断句冒号、“围绕…这一主线”包装句逐处 E；冒号密度与段首冒号总起 W；输出与范本的密度对照。"""
+    out: list[Finding] = []
+    label_hits: list[tuple[int, str]] = []
+    wrap_hits: list[tuple[int, str]] = []
+    colons = 0
+    para_colon: list[tuple[int, str]] = []
+    explain_n = 0
+    scaffold_n = 0
+    lines = _text_lines(ctx)
+    form_rng = ctx.block(("其他需要说明",))        # 表单式填写块：官方项名后带冒号，不计
+    for i in lines:
+        raw = ctx.lines[i]
+        line = _plain(raw)
+        if line.startswith("关键词") or line.startswith("【") or (form_rng and form_rng[0] <= i < form_rng[1]):
+            continue
+        if ctx.style != "formula":
+            for m in LABEL_COLON_RE.finditer(line):
+                label_hits.append((i + 1, m.group(0)))
+        for m in ASSERT_COLON_RE.finditer(line):
+            label_hits.append((i + 1, clip(m.group(0)[-12:], 12)))
+        for m in WRAPPER_RE.finditer(line):
+            wrap_hits.append((i + 1, m.group(0)))
+        stripped = _plain(BOLD_LABEL_RE.sub("", BOLD_LABEL_B_RE.sub("", raw.strip())))
+        if not LIST_INTRO_RE.search(stripped):
+            colons += stripped.count("：") + len(re.findall(r"(?<![a-zA-Z]):", stripped))
+        if PARA_COLON_RE.match(stripped) and not LIST_INTRO_RE.search(stripped):
+            para_colon.append((i + 1, clip(stripped, 24)))
+        explain_n += sum(1 for m in re.finditer(r"（([^（）]*)）", line) if paren_kind(m.group(1)) in ("解释", "空括号"))
+        scaffold_n += len(SCAFFOLD_RE.findall(line))
+    if label_hits:
+        out.append(Finding("C31", "E", None, f"槽位标签与冒号总起共 {len(label_hits)} 处（逐处列出）；这些是规范里的槽位名或“论断句：”式总起，不是项目书的话。"
+                                             f"把标签改成行文（“该问题的本质是：…”→“问题的核心在于…”；“参照对象：/差异：/重要性：/验证或证伪：”→一段连贯陈述；"
+                                             "“研究思路按证据链组织：”→直接写首先做什么、然后做什么）"))
+        out.extend(Finding("C31", "E", l, f"标签冒号/冒号总起『{t}』") for l, t in label_hits)
+    if wrap_hits:
+        out.append(Finding("C31", "E", None, f"“围绕…这一主线”包装句共 {len(wrap_hits)} 处；直接说研究什么，轴的内容词自然出现即可"))
+        out.extend(Finding("C31", "E", l, f"包装句『{clip(t, 30)}』") for l, t in wrap_hits)
+    body_cjk = sum(cjk_count(ctx.lines[i]) for i in lines)
+    per_k = (lambda n: n / body_cjk * 1000 if body_cjk else 0.0)
+    if per_k(colons) > LIMITS["冒号"]:
+        out.append(Finding("C31", "W", None, f"冒号 {colons} 个（{per_k(colons):.1f} 次/千字），超过提示线 {LIMITS['冒号']}（范本约 {BASELINE['冒号']}）；冒号只用于加粗方案小标签后、引出表和问题清单、定义三处"))
+    if len(para_colon) > PARA_COLON_MAX:
+        out.append(Finding("C31", "W", para_colon[0][0], f"段首冒号总起 {len(para_colon)} 段，超过 {PARA_COLON_MAX}：{'、'.join(f'L{l}「{t}」' for l, t in para_colon[:4])}；总起句用句号收住，再展开"))
+    out.append(Finding("C31", "I", None,
+                       f"形状基线对照（次/千字，括号内为范本）：冒号 {per_k(colons):.1f}（{BASELINE['冒号']}）｜解释性括号 {per_k(explain_n):.1f}（{BASELINE['解释性括号']}）｜"
+                       f"数字脚手架 {per_k(scaffold_n):.1f}（{BASELINE['数字脚手架']}）"))
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="check_md.py", description="申请书 markdown 机械校验 C01–C27")
+    ap = argparse.ArgumentParser(prog="check_md.py", description="申请书 markdown 机械校验 C01–C31")
     ap.add_argument("md", help="申请书 markdown 文件")
     ap.add_argument("--figs-dir", default=None, help="图片相对路径的备选根目录（默认 md 所在目录）")
     ap.add_argument("--json", dest="json_out", default=None, help="把全部发现写到该 JSON 文件")
@@ -1419,7 +1783,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--style", choices=["formula"], default=None,
                     help="formula=启用 C12/C14/C15/C16 四项可选句式检查（默认不开：四项各只给一条 I 级提示，不跑原逻辑）")
     ap.add_argument("--spine", dest="spine", default=None,
-                    help="主线脉络文件路径（如 02-主线脉络.md）：取『主线一句话：…』行，统计其在正文非标题行的复现次数（记在 C17）")
+                    help="主线脉络文件路径（如 02-主线脉络.md）：取『主线一句话：…』行（轴短语，如 A→B→C），统计整句逐字复现与各内容词在正文非标题行的出现次数（记在 C17）")
     args = ap.parse_args(argv)
 
     md_path = Path(args.md)

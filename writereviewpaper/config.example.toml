@@ -3,24 +3,25 @@
 #
 # 模型档位（主对话 Agent 工具可用的 model 取值）：
 #   "fable" | "opus" | "sonnet" | "haiku" | "inherit"
-#   inherit = 用主对话模型派发（不传 model 参数）。config.toml 不存在时全部角色按 inherit。
+#   inherit = 用主对话模型派发（不传 model 参数）。config.toml 不存在或未列出的角色按 inherit。
 #
 # 配置原则（角色分层）：
 #   判定与深度评审用强模型（leader 档），检索与核验可用便宜档，写作与统稿用强写作档。
 #   分档降本建议（外部实测角色分工+低档干活可省约 8 成成本）：
 #     低档可胜任（量大、产出有机械校验/抽查兜底）：worker.search、worker.read、worker.build
-#     中档起步（格式化产出、协议性强）：worker.figure、worker.fix
-#     强档（判定与写作质量直接决定成稿水平）：leader、worker.write、panel.idea、panel.review
+#     中档起步（格式化产出、协议性强）：worker.figure、worker.fix、verify
+#     强档（判定与写作质量直接决定成稿水平）：leader、worker.write、panel.idea、panel.review、
+#       topic_review、skeptic、opponent、section_review
 
 # ---- 主编排与判定：思路竞标判定、阶段裁决、终审 ----
 [leader]
 model = "inherit"
 
-# ---- 检索员（阶段 2：论文检索下载、引文追踪、文献核验第 8 轮）----
+# ---- 检索员（阶段 2a/2b/2c：论文检索下载、引文追踪、文献核验第 8 轮）----
 [worker.search]
 model = "inherit"
 
-# ---- 阅读员（阶段 3：分片阅读总结）----
+# ---- 阅读员（阶段 3：带着问题读，A 档 12 字段、B 档 6 字段）----
 [worker.read]
 model = "inherit"
 
@@ -38,6 +39,26 @@ model = "inherit"
 
 # ---- 构建员（阶段 8：docx 构建与自检）----
 [worker.build]
+model = "inherit"
+
+# ---- 选题评审员（阶段 2a：方向意义/撞题/时机/可写性四问，只评不改）----
+[topic_review]
+model = "inherit"
+
+# ---- 撞题反证员（阶段 2a：论证"已有综述未覆盖 X"不成立、方向意义数字被夸大）----
+[skeptic]
+model = "inherit"
+
+# ---- 反方评审员（阶段 4：推翻选定的视角与分类，意见与裁判并列落分歧表）----
+[opponent]
+model = "inherit"
+
+# ---- 分节评审员（阶段 5：每章写完即评——首句、引用功能、段间承接、连词、口径）----
+[section_review]
+model = "inherit"
+
+# ---- 核对员（阶段 5 R4：数字断言句 100% 回原文，其余引用句存在性全查+支持性抽 30%）----
+[verify]
 model = "inherit"
 
 # ---- 思路竞标面板：条目数 = 竞标方案数（默认 3；用户要求更多案时加条目）----
@@ -60,5 +81,5 @@ name = "review-strong"   # 轮 1/2/3/9/10 用
 model = "inherit"
 
 [[panel.review]]
-name = "review-fast"     # 轮 4/5/6/7/8 用
+name = "review-fast"     # 轮 4/5/6 用（轮 7/8 分别用 worker.figure / worker.search）
 model = "inherit"
