@@ -9,23 +9,29 @@ rate = "-8%"                    # edge 后端：稍慢更自然，太快就是"A
 pitch = "+2Hz"
 volume = "+0%"
 [voice.cosy]
-seed = 20261201                  # 采样 seed
-seed_strategy = "unified"       # unified=全片同 seed（页间韵律一致，推荐）；per_page=base+页号（旧行为）
+seed = 20261201                  # 固定采样只保证可复现，不保证不同页音色/语速天然一致
+seed_strategy = "unified"       # unified=全片同 seed；per_page=base+页号
+page_seed = {}                  # 离群页候选 seed，如 { 27 = 20261206 }；改后必须人耳 A/B
 model_dir = ""                  # CosyVoice2 模型目录（真实路径只写 config.toml；留空自动发现）
 speaker = "中文女"               # sft 模式内置说话人；cross 模式留空走克隆
 prompt_voice = "zh-CN-XiaoyiNeural"  # 克隆提示音（用户选定 cosy2_xiaoyi 晓伊版）
-prompt_wav = ""                 # 换真人录音做克隆源：填 wav 路径（提升自然度；留空用 edge 生成）
+prompt_wav = ""                 # 固定真人参考音可提升稳定性；写绝对路径，缺失会报错而不换音
 speed = 1.0
-seed = 20261201                 # 采样种子（每页 +页号）：页间听感一致、重跑同结果
+page_speed = {}                 # 定向语速校准，如 { 7 = 0.96, 19 = 1.04 }；只重合成这些页
 threads = 96
 
-[quality]
+[quality]                      # 语速/响度/音色门禁与音频后处理
 f0_dev_max = 0.08              # 逐页 F0 中位对全片中位偏差上限（语调一致门禁）
-f0_range_dev_max = 0.25        # 逐页 F0 起伏范围偏差上限                    # 三致性门禁与音频后处理（语速/响度/音色页页一致）
-rate_band = 0.12                 # 逐页语速对中位数最大偏差（超了报错）
-rate_fix_trigger = 0.06          # audio_polish 开始做时间缩放的阈值
-rate_atempo_max = 0.15           # atempo 限幅（±15% 内听感无差）
+f0_range_dev_max = 0.25        # 逐页 F0 起伏范围偏差上限
+rate_target_chars_per_sec = 0    # 试听定稿后填目标字/秒；0=首次实测中位并写入 tts.json 锁定
+rate_band = 0.08                 # 逐页句级语速对目标最大偏差（超了报错）
+rate_fix_trigger = 0.045         # audio_polish 开始做时间缩放的阈值
+rate_atempo_max = 0.08           # 超出不硬拉：按 page_speed 重合成该页
 rate_min_speech_sec = 8.0        # 短页不参与语速均衡
+sentence_min_sec = 1.5           # 更短的句子不参与句级速度统计
+sentence_min_chars = 6
+sentence_rate_warn_band = 0.25   # 单句偏离句速中位 ±25% 警告，必须试听
+sentence_rate_hard_band = 0.35   # 单句偏离 ±35% 报错；重合成或改断句
 lufs_target = -19.0              # 逐页响度对齐目标
 lufs_gain_max = 6.0              # 单页增益限幅
 loudness_band_db = 3.5           # 成片逐页响度极差上限
@@ -53,6 +59,8 @@ primary = "&H00FFFFFF&"         # 白字（BGR）
 outline = "&H00202020&"         # 深描边
 margin_v = 30                   # 距底部像素
 max_chars = 18                  # 每条字幕字数上限
+hold_gap_s = 1.5                # ≤1.5 秒的行间停顿保持上一行字幕
+tail_hold_s = 0.3               # 更长停顿也在词尾后保留 0.3 秒，避免闪退
 
 [video]
 fps = 30
@@ -67,5 +75,16 @@ zoom_min_sec = 4.0              # 讲图时长超过它才做局部放大
 badge = "论文解读"               # 徽章文案（自动追加 "· N分钟"）
 bg = "deep"                     # deep=深蓝科技 / light=浅色清新
 accent = "#FFD54A"              # 高亮标记色（B 站黄）
-duration_sec = 4.5              # 开场封面最短停留秒数
-opening_line = "今天用几分钟，带大家读懂这篇论文。"   # 开场白（TTS+字幕）
+duration_sec = 4.5              # 无开场白音频时的最短停留秒数
+require_opening_plan = true      # 必须有 opening.json；禁止退回通用问候
+opening_line = ""               # 仅供显式关闭 opening plan 的旧项目
+
+[opening]
+min_chars = 60                  # 冷开场有实质内容，但不超过 45 秒
+max_chars = 190
+max_audio_sec = 45
+hook_by = 12                    # 以下用真实词级时间戳核实际出现时刻
+problem_by = 45
+answer_by = 90                  # 90 秒内必须在正文页展开核心答案
+evidence_by = 150
+roadmap_by = 180                # 三分钟内完成证据与路线图

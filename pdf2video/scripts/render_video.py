@@ -22,6 +22,7 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -320,9 +321,9 @@ def assemble(timeline, work, content, cfg, title):
         if want <= 0:
             continue
         pr = subprocess.run([ff, "-i", seg_f, "-f", "null", "-"], capture_output=True, text=True)
-        m = re.search(r"time=([0-9:.]+)", pr.stderr[-3000:])
-        if m:
-            got = sum(float(x) * f for x, f in zip(reversed(m.group(1).split(":")), (1, 60, 3600)))
+        stamps = re.findall(r"time=([0-9:.]+)", pr.stderr)
+        if stamps:                     # 取最后一条进度行：解码很快时前面几条是中途读数，会偏小
+            got = sum(float(x) * f for x, f in zip(reversed(stamps[-1].split(":")), (1, 60, 3600)))
             if abs(got - want) > 0.35:
                 raise SystemExit(
                     "段时长不一致：seg-%02d 实际 %.2fs vs 时间轴 %.2fs——"

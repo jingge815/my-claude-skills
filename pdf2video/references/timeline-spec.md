@@ -1,7 +1,8 @@
 # timeline.json 契约（时间轴与手工微调指南）
 
 `build_timeline.py` 产出 `timeline.json` + `subtitles.srt`；`render_video.py`
-只认 timeline.json。它是三路对齐（声音/字幕/画面）的唯一事实源。
+只认 timeline.json。它是三路对齐（声音/字幕/画面）的唯一事实源。字幕显示可以按
+短停顿规则延长；segments/zooms/cursor 不使用这段延长，仍绑定真实发音窗口。
 
 ## 时间约定（易混，注意）
 
@@ -29,7 +30,7 @@
 | audio / audio_dur | 该页解说音频与时长；无旁白页为 null |
 | lead_in / lead_out / seg_dur | 页内留白与总段长 |
 | ken_burns | 开场封面卡整段缓慢推近 |
-| lines | 字幕行：`{"text", "t":[全局起,全局止], "page"}`（供 srt 与门禁） |
+| lines | 字幕行：`{"text", "t":[全局起,全局止], "page"}`；显示端可在短停顿中延长，≤1.5s 保持到下行，长停顿词尾多留 0.3s |
 | segments | 讲解段：`{"t":[页内起,止], "text", "region", "fig"}` |
 | regions | 该页区域几何（1080p 像素）：title/body/summary/figures[] |
 | cursor | 光标关键帧：`{"t","x","y","click","fade_out"}`（页内时间）；到位帧带 `cl`（绑定的分句文本与时间窗——时间耦合门禁依据） |

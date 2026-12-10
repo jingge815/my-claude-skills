@@ -5,9 +5,9 @@
 用法（主 venv，align_words 之后跑）：
     python3 audio_polish.py --work <视频工作目录> [--only 3,7] [--dry-run]
 
-语速：以全片语速中位数为基准（字/秒，tts.json pages[].rate——对齐产物），
-离群页（|页/中位−1| > trigger，默认 6%）用 ffmpeg atempo 时间缩放拉回
-（限制在 ±15%：听感无差、音色音高不动、确定性可重放——比重合成稳）。
+语速：以配置的目标字/秒为基准（0 才退回全片中位数），离群页用 ffmpeg
+atempo 时间缩放拉回（限幅内保持音高；超限页重合成，不硬拉）。另输出句级
+语速报告，防止页均值掩盖句内忽快忽慢。
 时间戳（words/sent_span/speech_span/dur/rate）等比缩放写回 tts.json，
 原始 wav 备份到 audio_raw/。
 
@@ -34,6 +34,26 @@ def median(xs):
     xs = sorted(xs)
     n = len(xs)
     return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
+
+
+def speech_units(text):
+    return sum(1 for ch in str(text or "") if ch.isalnum())
+
+
+def sentence_rates(pages, min_duration=1.5, min_units=6):
+    rows = []
+    for key, page in pages.items():
+        for i, (text, span) in enumerate(zip(page.get("sent_texts") or [],
+                                             page.get("sent_span") or [])):
+            duration = float(span[1]) - float(span[0])
+            units = speech_units(text)
+            if duration < min_duration or units < min_units:
+                continue
+            rows.append({"page": int(key), "sentence": i, "units": units,
+                         "duration": round(duration, 3),
+                         "rate": round(units / duration, 3),
+                         "text": text})
+    return rows
 
 
 def measure_lufs(ff, wav):
@@ -89,18 +109,23 @@ def main():
         st, ss = p.get("sent_texts") or [], p.get("sent_span") or []
         if not st or not ss:
             return p["rate"]
-        n = sum(len(re.sub(r"[，。；：、！？,.!?;:]", "", t)) for t in st)
+        n = sum(speech_units(t) for t in st)
         d = sum(b - a for _, (a, b) in zip(st, ss) if b > a)
         return n / d if d > 0.5 else p["rate"]
 
     for p in pages.values():
         p["srate"] = round(_srate(p), 3)
-    med = median([p["srate"] for p in pages.values()
-                  if (p.get("speech_span") or [0, 0])[1]
-                  - (p.get("speech_span") or [0, 0])[0] >= min_speech] or
-                 [p["srate"] for p in pages.values()])
-    print("[语速] 句级口径全片中位 %.2f 字/s（阈值 ±%.0f%%，atempo 限 ±%.0f%%）"
-          % (med, trigger * 100, atempo_max * 100))
+    measured_med = median([p["srate"] for p in pages.values()
+                           if (p.get("speech_span") or [0, 0])[1]
+                           - (p.get("speech_span") or [0, 0])[0] >= min_speech] or
+                          [p["srate"] for p in pages.values()])
+    configured_target = float(q.get("rate_target_chars_per_sec", 0))
+    locked_target = float(tts.get("rate_target_chars_per_sec") or 0)
+    med = configured_target if configured_target > 0 else (
+        locked_target if locked_target > 0 else measured_med)
+    tts["rate_target_chars_per_sec"] = round(med, 3)
+    print("[语速] 目标 %.2f 字/s（实测中位 %.2f；阈值 ±%.0f%%，atempo 限 ±%.0f%%）"
+          % (med, measured_med, trigger * 100, atempo_max * 100))
     raw_dir = os.path.join(work, "audio_raw")
     fixed = 0
     for no in sorted(pages):
@@ -108,6 +133,7 @@ def main():
             continue
         p = pages[no]
         sp = p.get("speech_span") or [0, 0]
+        p.pop("rate_note", None)
         p["atempo"] = 1.0                     # 先清零：防上一轮残留的脏 atempo
         if sp[1] - sp[0] < min_speech:
             p["rate_note"] = "短页不均衡"
@@ -115,18 +141,21 @@ def main():
         dev = p["srate"] / med - 1.0
         if abs(dev) <= trigger:
             continue
-        dev_c = min(atempo_max, max(-atempo_max, dev))
-        # 偏快(dev>0)要放慢：输出时长×(1+dev) → ffmpeg atempo=输出速率因子
-        atempo = round(1.0 / (1.0 + dev_c), 4)
         if abs(dev) > atempo_max:
-            # 偏差超出 atempo 硬拉上限：只拉回一部分，其余留偏差——大幅缩放
-            # （>10%）听感发赶，正确做法是统一 seed 重合成该页再对齐。
-            p["rate_note"] = "偏差%+.1f%%超atempo上限，建议重合成" % (dev * 100)
-            print("第%2d页 语速 %.2f（%+.0f%%）→ atempo %.3f [超限：仅部分拉回，建议重合成]"
-                  % (no, p["srate"], dev * 100, atempo))
-        else:
-            print("第%2d页 语速 %.2f（%+.0f%%）→ atempo %.3f"
-                  % (no, p["srate"], dev * 100, atempo))
+            p["rate_note"] = "偏差%+.1f%%超atempo上限，需按目标语速重合成" % (dev * 100)
+            if (p.get("voice_profile") or {}).get("backend") == "edge":
+                print("第%2d页 语速 %.2f（%+.0f%%）超限：不硬拉；"
+                      "edge 调 voice.rate 后全片统一重合成" % (no, p["srate"], dev * 100))
+            else:
+                print("第%2d页 语速 %.2f（%+.0f%%）超限：不硬拉，"
+                      "在 [voice.cosy].page_speed 设置 %.3f 后重合成"
+                      % (no, p["srate"], dev * 100,
+                         float(p.get("speed") or 1.0) * med / p["srate"]))
+            continue
+        # 偏快(dev>0)要放慢：输出时长×(1+dev) → ffmpeg atempo=输出速率因子
+        atempo = round(1.0 / (1.0 + dev), 4)
+        print("第%2d页 语速 %.2f（%+.0f%%）→ atempo %.3f"
+              % (no, p["srate"], dev * 100, atempo))
         if args.dry_run:
             continue
         wav = os.path.join(work, "audio", p["audio"])
@@ -181,6 +210,31 @@ def main():
         print("第%2d页 %.1f LUFS → %+.1f dB" % (no, lufs, g))
 
     if not args.dry_run:
+        srows = sentence_rates(
+            pages, float(q.get("sentence_min_sec", 1.5)),
+            int(q.get("sentence_min_chars", 6)))
+        smed = median([r["rate"] for r in srows]) if srows else 0.0
+        warn_band = float(q.get("sentence_rate_warn_band", 0.25))
+        hard_band = float(q.get("sentence_rate_hard_band", 0.35))
+        for row in srows:
+            dev = row["rate"] / smed - 1 if smed else 0.0
+            row["deviation"] = round(dev, 3)
+            row["verdict"] = "hard" if abs(dev) > hard_band else (
+                "warn" if abs(dev) > warn_band else "ok")
+        report = {"target_rate": med, "measured_page_median": measured_med,
+                  "sentence_median": smed, "sentence_warn_band": warn_band,
+                  "sentence_hard_band": hard_band,
+                  "pages": {str(no): {"rate": p.get("rate"), "srate": p.get("srate"),
+                                      "atempo": p.get("atempo", 1.0),
+                                      "gain_db": p.get("gain_db"),
+                                      "note": p.get("rate_note", "")}
+                            for no, p in sorted(pages.items())},
+                  "sentences": srows}
+        cfgmod.atomic_dump(report, os.path.join(work, "audio_report.json"),
+                           ensure_ascii=False, indent=1)
+        print("[语速] 句级报告：%d 句，%d 句警告，%d 句硬错 → audio_report.json"
+              % (len(srows), sum(r["verdict"] == "warn" for r in srows),
+                 sum(r["verdict"] == "hard" for r in srows)))
         cfgmod.atomic_dump(tts, tts_path, ensure_ascii=False, indent=1)
         tl = os.path.join(work, "timeline.json")
         if os.path.exists(tl):

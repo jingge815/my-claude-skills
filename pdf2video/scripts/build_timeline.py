@@ -17,7 +17,6 @@
 """
 
 import argparse
-import asyncio
 import json
 import os
 import re
@@ -41,7 +40,88 @@ SUMMARY_RE = re.compile(r"总结|回顾|综上|以上就是|要点|启发|不足
 TAKEAWAY_RE = re.compile(r"一句话|记住|核心|take-?away", re.I)
 
 
+def _merge_short_tails(text, lines, max_chars):
+    """句尾短尾巴并回上一行：长句切剩的 2~4 字（「密度；」「或 V；」「请求，」）单独成行只显示
+    零点几秒，闪现即逝。只并同一句内的上一行（上一行不以句末标点结尾），讲解段是按句末
+    标点聚行的，所以每行归属的讲解段不变。并后允许比行宽多 3 个字（字幕单行可容约 32 字宽）。
+    接缝处的空格按原文补回，保证并出的行仍是原文的逐字子串。"""
+    out, pos = [], 0
+    for ln in lines:
+        k = text.find(ln, pos)
+        gap = text[pos:k] if k >= 0 else None
+        if k >= 0:
+            pos = k + len(ln)
+        eff = sum(1 for ch in ln if ch.isalnum())
+        nsp = lambda s: len("".join(s.split()))
+        cjk = lambda ch: ord(ch) > 0x2E7F
+        if (out and eff <= 4 and out[-1] and out[-1][-1] not in SENT_END
+                and nsp(out[-1]) + nsp(ln) <= max_chars + 3):
+            if (gap is not None and " " in gap.replace("\n", "")) or (
+                    gap is None and ((out[-1][-1].isascii() and out[-1][-1].isalnum() and cjk(ln[0]))
+                                     or (ln[0].isascii() and ln[0].isalnum() and cjk(out[-1][-1])))):
+                out[-1] += " "
+            out[-1] += ln
+        else:
+            out.append(ln)
+    return out
+
+
+_CLOSE_HEAD = re.compile(r"^([。，、；：！？）》」』%·”’]+)(?=\S)")
+_ORPHAN_HEAD = re.compile(r"^([一-鿿A-Za-z0-9]{1,2}[。！？；])(?=\S)")
+
+
+def _needs_space(a, b):
+    """接缝处该不该有空格：旁白的写法是汉字与字母/数字之间留一个空格。"""
+    cjk = lambda ch: ord(ch) > 0x2E7F
+    return (a.isascii() and a.isalnum() and cjk(b)) or (b.isascii() and b.isalnum() and cjk(a))
+
+
+def _fix_line_starts(lines, max_chars):
+    """行首禁则：收尾标点不能落在字幕行行首，句末标点必须留在句子的最后一行行尾。
+
+    split_lines 的孤行合并把「并不进上一行的小行」暂存，再接到**下一行**行首：
+      - 纯标点行「。」→「。面对很长的请求，」；
+      - 句尾残字「了。」→「了。屏幕上的流程图分成左右两条泳道：」，下一句被接了上来。
+    讲解段是按行尾的句末标点聚行的，句号一旦不在行尾，句界就丢了（两句话并成一段）。
+    这里改回：纯标点悬挂到上一行行尾（行宽按全角当量本就有余量）；「残字＋句末标点」并回
+    上一行（不超过行宽 +3，与 _merge_short_tails 同一口径），并不下就从上一行行尾匀一个词过来。"""
+    out = []
+    nsp = lambda s: len("".join(s.split()))
+    for ln in lines:
+        m = _CLOSE_HEAD.match(ln)
+        if m and out:
+            out[-1] += m.group(1)
+            ln = ln[m.end():]
+            if not ln:
+                continue
+        m = _ORPHAN_HEAD.match(ln)
+        if m and out:
+            head, rest = m.group(1), ln[m.end():]
+            prev = out[-1]
+            if nsp(prev) + nsp(head) <= max_chars + 3:
+                if _needs_space(prev[-1], head[0]):
+                    prev += " "
+                out[-1] = prev + head
+            else:
+                toks = _cut_tokens(prev)
+                k = prev.rfind(toks[-1]) if toks else -1
+                if k <= 0:
+                    out.append(ln)
+                    continue
+                out[-1] = prev[:k].rstrip()
+                out.append(prev[k:].lstrip() + head)
+            if rest:
+                out.append(rest)
+            continue
+        out.append(ln)
+    return out
+
+
 def split_lines(text, max_chars):
+    return _merge_short_tails(text, _fix_line_starts(_split_by_punct(text, max_chars), max_chars), max_chars)
+
+
+def _split_by_punct(text, max_chars):
     """按标点层级切字幕行：先句读，超长子句再按逗号/顿号补刀。
     千分位逗号（8,192）不是句读：先占位保护，切完还原，避免数字被拦腰切成两行。
     """
@@ -123,21 +203,82 @@ def _cut_tokens(text):
             out[-1] += t
         else:
             out.append(t)
+    return _keep_spaces(text, out)
+
+
+def _keep_spaces(text, toks):
+    """把 _cut_tokens 丢掉的空白按原文位置补回词元流，并把 ASCII 术语黏成不拆的一组。
+
+    没有这一步时，按词元硬切出的字幕行没有空格（「KVcache」「d等于各通道的di乘以e的mi减m次」），
+    英文术语还会从连字符处被切开（「AttAcc-」|「PC。」——后一半落在同一个词里，分不到时间，
+    永远不显示），破折号「——」也会被拆到两行。
+      - 相邻的 ASCII 词元与连接符（- . /）黏成一个术语：Req/Head-Par、Llama-3.1；
+      - 两个 ASCII 词之间只隔一个空格、整组不超过 _GROUP_LIM 时也黏成一组：KV cache、Llama-3.1 70B；
+      - 相邻的两个「—」黏成「——」。
+    """
+    stream, pos = [], 0
+    for t in toks:
+        k = text.find(t, pos)
+        if k < 0:                       # 词元在原文里对不上（不应发生）：退回原词元
+            return toks
+        if k > pos and text[pos:k].isspace():
+            stream.append(text[pos:k])
+        stream.append(t)
+        pos = k + len(t)
+    out, i, n = [], 0, len(stream)
+    while i < n:
+        t = stream[i]
+        if _is_ascii_atom(t):
+            grp, j = t, i + 1
+            while j < n:
+                a = stream[j]
+                if _is_ascii_atom(a) and len(grp) + len(a) <= _GROUP_LIM:
+                    grp += a
+                    j += 1
+                elif (a.isspace() and j + 1 < n and _is_ascii_atom(stream[j + 1]) and _is_word(stream[j + 1])
+                      and _is_word(grp) and len(grp) + len(a) + len(stream[j + 1]) <= _GROUP_LIM):
+                    grp += a + stream[j + 1]
+                    j += 2
+                else:
+                    break
+            out.append(grp)
+            i = j
+        elif t == "—" and i + 1 < n and stream[i + 1] == "—":
+            out.append("——")
+            i += 2
+        else:
+            out.append(t)
+            i += 1
     return out
 
 
+_ASCII_OK = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-./×÷")
+_GROUP_LIM = 18            # 术语组整组不拆的上限（字符数）= MAX_CHARS_DEFAULT
+# × ÷ 也算不拆的算式字符：128×2B、1×128 不能从乘号处断行（与 skillfix._ASCII_OK 同一集合）
+
+
+def _is_ascii_atom(s):
+    return bool(s) and all(c in _ASCII_OK for c in s)
+
+
+def _is_word(s):
+    return any(c.isalnum() for c in s)
+
+
 def _hard_cut(text, max_chars):
-    """超长无标点子句硬切：按词元切，中文词与 ASCII 连串（Transformer/3.91×）不拆。"""
+    """超长无标点子句硬切：按词元切，中文词与 ASCII 连串（Transformer/3.91×）不拆。
+
+    词元带词间空格，行宽按非空格字符数计（空格不占阅读宽度），行首行尾的空白去掉。"""
     out, cur = [], ""
     for tok in _cut_tokens(text):
-        if cur and len(cur + tok) > max_chars:
-            out.append(cur)
+        if cur and len(cur.replace(" ", "")) + len(tok.replace(" ", "")) > max_chars:
+            out.append(cur.rstrip())
             cur = tok.lstrip()
         else:
             cur += tok
     if cur:
-        out.append(cur)
-    return out
+        out.append(cur.rstrip())
+    return [ln for ln in out if ln]
 
 
 def align_words(text, words):
@@ -150,21 +291,44 @@ def align_words(text, words):
             ti += 1
         seg = text[ti:ti + len(w["t"])]
         if seg != w["t"]:
-            return None  # 对不齐（数字读法等），退回按字数比例
+            return None  # 对不齐；旧调试路径可估算，成片 check_video 会拒绝
         out.append((ti, ti + len(w["t"]), w))
         ti += len(w["t"])
     return out
 
 
+def _find_line(text, pos, ln):
+    """一行字幕在原文里的字符区间 [起, 止)。行文本是原文的逐字子串时直接 find；
+    否则（并回上一行时接缝处隔着一个空格、跨段落的行）按「字符之间允许夹空白」逐字定位，
+    都失败再退回「从上一行结束位置起按 len 截取」。"""
+    s = text.find(ln, pos)
+    if s >= 0:
+        return s, s + len(ln)
+    i, n, m = pos, len(text), len(ln)
+    while i < n and text[i].isspace():
+        i += 1
+    st, j = i, 0
+    while j < m and i < n:
+        if text[i] == ln[j]:
+            i += 1
+            j += 1
+        elif text[i].isspace():
+            i += 1
+        else:
+            break
+    if j == m:
+        return st, i
+    return pos, pos + len(ln)
+
+
 def line_times(lines, text, aligned, words, audio_dur):
-    """每行字幕的时间窗；对不齐时按字数比例铺满有效语音区间。"""
+    """每行字幕的时间窗；末尾估算仅供旧产物调试，成片门禁要求 aligned 有效。"""
     spans = []
     pos = 0
     for ln in lines:
-        s = text.find(ln, pos)
-        s = s if s >= 0 else pos
-        spans.append((s, s + len(ln)))
-        pos = s + len(ln)
+        s, e = _find_line(text, pos, ln)
+        spans.append((s, e))
+        pos = e
     if aligned:
         times = []
         for ls, le in spans:
@@ -198,6 +362,22 @@ def line_times(lines, text, aligned, words, audio_dur):
         times.append([t, t + d])
         t += d
     return times
+
+
+def hold_subtitle_gaps(times, max_gap=1.5, tail=0.3):
+    """只延长字幕显示，不改用于讲解段/光标/放大的真实词级时间。"""
+    out = [list(t) for t in times]
+    for i in range(len(out) - 1):
+        if out[i][0] is None or out[i][1] is None or out[i + 1][0] is None:
+            continue
+        gap = out[i + 1][0] - out[i][1]
+        if gap <= 0:
+            continue
+        if gap <= max_gap:
+            out[i][1] = out[i + 1][0]
+        else:
+            out[i][1] += min(tail, gap)
+    return out
 
 
 def pick_figure(seg_text, n_figs):
@@ -334,35 +514,29 @@ def main():
     cover_meta_p = os.path.join(work, "cover", "cover_meta.json")
     if os.path.exists(cover_png) and os.path.exists(cover_meta_p):
         meta = json.load(open(cover_meta_p))
-        opening = (cfg["cover"].get("opening_line") or "").strip()
+        import opening_review
+        opening = opening_review.load_opening(work, cfg, content)
         audio_dir = os.path.join(work, "audio")
-        os.makedirs(audio_dir, exist_ok=True)
         cov_dur = 0.0
         cov_words = []
-        # 优先用 tts.json 第 0 页：cosyvoice 后端与全片同一音色
-        # （旧版开场白现场走 edge 合成，音色与正文不一致）
+        cov_audio = None
         tts0 = tts.get("pages", {}).get("0") or {}
-        if tts0.get("audio") and os.path.exists(
-                os.path.join(audio_dir, tts0["audio"])):
+        if opening:
+            if not tts0.get("audio") or not os.path.exists(
+                    os.path.join(audio_dir, tts0.get("audio") or "")):
+                raise SystemExit("开场白尚未进入 tts.json 第 0 页：先跑 tts_narration；"
+                                 "禁止在时间轴阶段另换一种声音现场合成")
+            if (tts0.get("text") or "") != opening:
+                raise SystemExit("第 0 页开场音频已过期：opening.json 改后需重跑 tts_narration --only 0")
             cov_audio = os.path.join(audio_dir, tts0["audio"])
             cov_dur = float(tts0.get("dur") or 0.0)
             cov_words = tts0.get("words") or []
-            opening = tts0.get("text") or opening
-        else:
-            cov_audio = os.path.join(audio_dir, "cover_open.mp3")
-            if opening:
-                from tts_narration import clean_for_tts, synth_page, probe_dur
-                import tts_narration as _tn
-                _tn._WORK_DIR[0] = work   # 开场白也过正音表（pron.json）
-                import imageio_ffmpeg as _iff
-                voice = tts.get("voice", cfg["voice"])
-                spoken_open, _ = clean_for_tts(opening)
-                if not os.path.exists(cov_audio):
-                    cov_words = asyncio.run(synth_page(spoken_open, voice, cov_audio, 0))
-                cov_dur = probe_dur(_iff.get_ffmpeg_exe(), cov_audio)
         cover_lines = split_lines(opening, max_chars) if opening else []
         cov_times = line_times(cover_lines, opening, align_words(opening, cov_words),
                                cov_words, cov_dur)
+        cov_times = hold_subtitle_gaps(
+            cov_times, float(sub_c.get("hold_gap_s", 1.5)),
+            float(sub_c.get("tail_hold_s", 0.3)))
         dur = max(float(cfg["cover"].get("duration_sec", 4.5)),
                   (cov_dur if opening else 0) + 0.6 + 1.0)
         pages.append({
@@ -422,9 +596,18 @@ def main():
         figs_meta = fig_meta_list(pg)
         aligned = align_words(text, words)
         times = line_times(lines, text, aligned, words, audio_dur)
+        line_spans, line_pos = [], 0
+        for ln in lines:
+            ls, le = _find_line(text, line_pos, ln)
+            line_spans.append((ls, le))
+            line_pos = le
+        display_times = hold_subtitle_gaps(
+            times, float(sub_c.get("hold_gap_s", 1.5)),
+            float(sub_c.get("tail_hold_s", 0.3)))
 
-        # 讲解段：按句末标点聚行
+        # 讲解段：按句末标点聚行；始终用未延长的真实发音时间
         segments = []
+        segment_spans = []
         buf = []
         for i, ln in enumerate(lines):
             buf.append(i)
@@ -435,9 +618,12 @@ def main():
                 region, fig_i = classify(seg_text, kind, n_figs, figs_meta)
                 if region == "figure" and fig_i is None:
                     region = "body"
-                segments.append({"t": [round(st, 2), round(en, 2)],
+                # 页内时间（含 lead_in）：渲染器直接拿它当页内时间用（见 timeline-spec.md）。
+                # 词级时间戳是音频内时间，不加 lead_in 会让高亮/放大整体提前 lead_in。
+                segments.append({"t": [round(st + lead_in, 2), round(en + lead_in, 2)],
                                  "text": seg_text, "region": region,
                                  "fig": fig_i if region == "figure" else None})
+                segment_spans.append((line_spans[buf[0]][0], line_spans[buf[-1]][1]))
                 buf = []
 
         # 局部放大：长讲图段。放大框约束：16:9、完整包含图区（外扩 24px）、
@@ -542,47 +728,52 @@ def main():
             return int(b[0] + b[2] / 2), int(b[1] + b[3] / 2)
 
         if segments:
-            # 分句级光标：句内再按逗号顿号切分句（时长按字数比例），
-            # 目标变了且分句够长才移动——粒度细但不乱跳
+            # 分句时间同样来自词级对齐；对不齐时保留整段，不用字数比例伪造细粒度。
             clauses = []
-            for seg in segments:
-                st, en = seg["t"]
-                cs = [c for c in re.split(r"(?<=[，、；])", seg["text"]) if c.strip()] or [seg["text"]]
-                tot = sum(len(c) for c in cs) or 1
-                t0 = st
+            for seg_i, seg in enumerate(segments):
+                cs = ([c for c in re.split(r"(?<=[，、；])", seg["text"]) if c.strip()]
+                      if aligned else [seg["text"]]) or [seg["text"]]
+                clause_pos = segment_spans[seg_i][0]
                 for c in cs:
-                    d = (en - st) * len(c) / tot
+                    abs0, abs1 = _find_line(text, clause_pos, c)
+                    clause_pos = abs1
+                    ws = [(a, b, w) for a, b, w in (aligned or [])
+                          if a < abs1 and b > abs0]
+                    if ws:
+                        st = min(w["off"] for _, _, w in ws) + lead_in
+                        en = max(w["off"] + w["dur"] for _, _, w in ws) + lead_in
+                    else:
+                        st, en = seg["t"]
                     region, fig_i = classify(c, kind, n_figs, figs_meta)
                     if region == "figure" and fig_i is None:
                         region = "body"
-                    clauses.append({"t": [t0, t0 + d], "text": c,
+                    clauses.append({"t": [st, en], "text": c,
                                     "region": region, "fig": fig_i if region == "figure" else None})
-                    t0 += d
             tx, ty = target_point(clauses[0]["text"], clauses[0]["region"], clauses[0].get("fig"))
             cursor.append({"t": round(enter_t, 2), "x": cx, "y": cy, "click": False})
             cursor.append({"t": round(enter_t + 0.65, 2), "x": tx, "y": ty, "click": True,
-                           "cl": {"text": clauses[0]["text"],
-                                  "t": [round(clauses[0]["t"][0], 2),
-                                        round(clauses[0]["t"][1], 2)]}})
+                           "cl": {"text": clauses[0]["text"],      # cl.t：音频内时间（门禁口径）
+                                  "t": [round(clauses[0]["t"][0] - lead_in, 2),
+                                        round(clauses[0]["t"][1] - lead_in, 2)]}})
             px, py = tx, ty
             for cl in clauses[1:]:
                 tx, ty = target_point(cl["text"], cl["region"], cl.get("fig"))
                 st, en = cl["t"]
                 if abs(tx - px) + abs(ty - py) > 40 and en - st >= 1.5:
                     mv = min(1.0, max(0.45, (en - st) * 0.35))
-                    cursor.append({"t": round(st + lead_in, 2), "x": px, "y": py,
-                                   "click": False})   # 页内基准：音频内时间+lead_in
-                    cursor.append({"t": round(st + mv + lead_in, 2), "x": tx, "y": ty,
+                    cursor.append({"t": round(st, 2), "x": px, "y": py,
+                                   "click": False})
+                    cursor.append({"t": round(st + mv, 2), "x": tx, "y": ty,
                                    "click": True,
-                                   "cl": {"text": cl["text"],
-                                          "t": [round(st, 2), round(en, 2)]}})
+                                   "cl": {"text": cl["text"],                 # cl.t：音频内时间
+                                          "t": [round(st - lead_in, 2), round(en - lead_in, 2)]}})
                     px, py = tx, ty
         cursor.append({"t": round(seg_dur - 0.35, 2), "x": cursor[-1]["x"] if cursor else 1980,
                        "y": cursor[-1]["y"] if cursor else 760, "click": False, "fade_out": True})
 
         # 页级时间
         t0 = t
-        for i, (ln, tt2) in enumerate(zip(lines, times)):
+        for i, (ln, tt2) in enumerate(zip(lines, display_times)):
             srt_lines.append({"page": no, "text": ln,
                               "start": round(t0 + lead_in + tt2[0], 2),
                               "end": round(t0 + lead_in + tt2[1], 2)})
@@ -595,7 +786,7 @@ def main():
             "t0": round(t0, 2), "seg_dur": round(seg_dur, 2),
             "lines": [{"text": ln, "t": [round(t0 + lead_in + tt2[0], 2),
                                          round(t0 + lead_in + tt2[1], 2)],
-                       "page": no} for ln, tt2 in zip(lines, times)],
+                       "page": no} for ln, tt2 in zip(lines, display_times)],
             "segments": segments, "regions": regs,
             "cursor": cursor, "zooms": zooms, "zoom_skips": zoom_skips,
         })

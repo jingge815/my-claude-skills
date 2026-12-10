@@ -319,10 +319,16 @@ def main():
     cover_dir = os.path.join(work, "cover")
     os.makedirs(cover_dir, exist_ok=True)
 
-    meta = {}
     cj = args.cover_json or os.path.join(work, "cover.json")
-    if os.path.exists(cj):
-        meta = json.load(open(cj))
+    if not os.path.exists(cj):
+        raise SystemExit("缺 cover.json——封面文案与数字证据必须先由封面/开场 agent 定稿")
+    import opening_review
+    opening_review.load_opening(work, cfg, content)
+    opening = json.load(open(opening_review.opening_path(work)))
+    meta = json.load(open(cj))
+    cover_errors = opening_review.validate_cover(meta, opening)
+    if cover_errors:
+        raise SystemExit("封面证据审核未通过：\n- " + "\n- ".join(cover_errors))
 
     card_src = None
     for cand in (meta.get("card_image"),

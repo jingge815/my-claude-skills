@@ -8,6 +8,7 @@
 config.example.toml > 代码内置默认。
 """
 
+import copy
 import os
 import tomllib
 
@@ -22,13 +23,16 @@ DEFAULTS = {
         "rate": "-8%",
         "pitch": "+2Hz",
         "volume": "+0%",
-        "cosy": {   # CosyVoice2（CPU 推理；模型缺失/RTF 超限自动退回 edge）
+        "cosy": {   # CosyVoice2；只有全片统一重合成才可退回 edge，定向修复禁止换后端
             "model_dir": "",      # 留空按常见路径自动发现（~/models/CosyVoice2-0.5B 等）
             "speaker": "中文女",   # sft 模式内置说话人；cross 模式留空走克隆
             "prompt_voice": "zh-CN-XiaoyiNeural",  # 用户选定的默认音色：晓伊克隆（cosy2_xiaoyi）
             "prompt_wav": "",     # 换真人录音克隆源：填 wav 路径（质量上限由提示音决定）
             "speed": 1.0,
-            "seed": 20261201,     # 采样种子：每页 seed+页号，页间一致、重跑同结果
+            "page_speed": {},    # 定向校准：{"页码": 绝对 speed}，只重合成离群页
+            "seed": 20261201,     # 固定采样用于复现，不替代音色/语速验收
+            "seed_strategy": "unified",
+            "page_seed": {},      # 离群页候选采样；改 seed 后必须重新人耳 A/B
             "threads": 96,
         },
     },
@@ -47,10 +51,17 @@ DEFAULTS = {
         "limiter": 0.95,
     },
     "quality": {    # 三致性门禁（check_video）+ 音频后处理（audio_polish）参数
-        "rate_band": 0.12,          # 逐页语速对中位数的最大偏差（12%）
-        "rate_fix_trigger": 0.06,   # audio_polish 时间缩放触发阈值（6%）
-        "rate_atempo_max": 0.15,    # atempo 限幅（±15% 内听感无差、音色不动）
+        "rate_target_chars_per_sec": 0,    # >0 为试听定稿目标；0=首次实测中位并锁定
+        "rate_band": 0.08,          # 逐页语速对目标的最大偏差（8%）
+        "rate_fix_trigger": 0.045,  # audio_polish 时间缩放触发阈值（4.5%）
+        "rate_atempo_max": 0.08,    # 超限不硬拉，按 page_speed 重合成
         "rate_min_speech_sec": 8.0, # 有效语音短于它的页不参与语速均衡/门禁
+        "sentence_min_sec": 1.5,
+        "sentence_min_chars": 6,
+        "sentence_rate_warn_band": 0.25,
+        "sentence_rate_hard_band": 0.35,
+        "f0_dev_max": 0.08,
+        "f0_range_dev_max": 0.25,
         "lufs_target": -19.0,       # 逐页响度对齐目标（积分 LUFS）
         "lufs_gain_max": 6.0,       # 单页静态增益限幅（dB）
         "loudness_band_db": 3.5,    # 成片逐页人声窗口响度极差上限
@@ -65,6 +76,8 @@ DEFAULTS = {
         "outline": "&H00202020&",
         "margin_v": 30,
         "max_chars": 18,        # 每条字幕字数上限
+        "hold_gap_s": 1.5,      # 短停顿字幕保持到下行，不改变讲解段时间
+        "tail_hold_s": 0.3,     # 长停顿在词尾后多留 0.3 秒
     },
     "video": {
         "fps": 30,
@@ -79,8 +92,14 @@ DEFAULTS = {
         "badge": "论文解读",
         "bg": "deep",           # deep=深蓝科技 / light=浅色清新
         "accent": "#FFD54A",    # 高亮标记色
-        "duration_sec": 4.5,    # 开场封面停留时长（无开场白音频时）
-        "opening_line": "今天用几分钟，带大家读懂这篇论文。",
+        "duration_sec": 4.5,    # 无开场白音频时的停留时长
+        "require_opening_plan": True,
+        "opening_line": "",     # 仅兼容显式关闭 opening plan 的旧项目
+    },
+    "opening": {
+        "min_chars": 60, "max_chars": 190, "max_audio_sec": 45,
+        "hook_by": 12, "problem_by": 45, "answer_by": 90,
+        "evidence_by": 150, "roadmap_by": 180,
     },
 }
 
@@ -104,7 +123,7 @@ def _deep_merge(base, over):
 
 def load(path=None):
     """返回合并后的配置 dict；找不到 TOML 就用内置默认。"""
-    cfg = {k: dict(v) for k, v in DEFAULTS.items()}
+    cfg = copy.deepcopy(DEFAULTS)
     candidates = []
     if path:
         candidates.append(path)

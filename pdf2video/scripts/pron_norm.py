@@ -12,8 +12,8 @@
 正音表来自两个层级：
   - <工作目录>/pron.json：本次视频的校正表（制作 agent 维护）——试听发现读错
     就补一条 {"原词": "替换读法"}，重合成该页即可；键支持长短混排，按最长匹配替换；
-  - 内置 POLYPHONE_HINTS：不做替换，只在扫描时报告疑似多音字上下文，
-    提示制作 agent 决定是否写进 pron.json（语境相关，不自动猜）。
+  - pron_review.py + pron_review.json：合成前逐处记录上下文、拼音、keep/replace
+    决策与理由；合成后逐处人耳确认。扫描清单只是提示，不自动猜语境。
 
 pron.json 写法示例：
     {"按行切分": "按航切分", "逐行": "逐航", "softmax": "搜夫特·麦克斯"}
@@ -31,11 +31,9 @@ import re
 
 # 疑似多音字（技术讲解高频且真有歧义）：扫到就报告上下文，由人决定是否正音。
 # 「率/模/处/调」这类在技术语境读法固定的不进清单，避免提示淹没在误报里。
-POLYPHONE_CHARS = "行重参差长载弹泊度"
-# 已确认安全、不需要提示的组合（明显无关的固定词）。
-_POLY_IGNORE = re.compile(r"银行|行业|进行|行为|执行|行程|行列?式|同行|发行|行事|行人|行政")
-
-POLY_CONTEXT_RE = re.compile(r".{0,6}[%s].{0,6}" % POLYPHONE_CHARS)
+POLYPHONE_CHARS = "行重参差长载弹泊度调处模率"
+# 仅用于控制台提示去噪；正式 pron_review.py 仍逐处审核，不能整段忽略。
+_POLY_IGNORE = re.compile(r"银行|行业|进行|行为|执行|行程|发行|行事|行人|行政")
 
 
 def load_table(work_dir):
@@ -46,7 +44,7 @@ def load_table(work_dir):
             data = json.load(open(p))
             return {str(k): str(v) for k, v in data.items() if str(k).strip()}
         except Exception as e:
-            print("[正音] pron.json 解析失败（%s），忽略正音表" % e)
+            raise SystemExit("pron.json 解析失败：%s；不能忽略正音表继续合成" % e)
     return {}
 
 
@@ -66,13 +64,14 @@ def apply_table(text, table):
 
 
 def scan_polyphones(text):
-    """报告疑似多音字上下文（给制作 agent 的提示清单，不自动改）。"""
+    """报告疑似多音字上下文；忽略词只作用于它自己的那个字，不吞掉邻近风险字。"""
     hits = []
-    for m in POLY_CONTEXT_RE.finditer(text):
-        frag = m.group(0)
-        if _POLY_IGNORE.search(frag):
+    ignored = [m for m in _POLY_IGNORE.finditer(text)]
+    for m in re.finditer("[%s]" % POLYPHONE_CHARS, text):
+        if any(im.start() <= m.start() < im.end() and m.group(0) in im.group(0)
+               for im in ignored):
             continue
-        hits.append(frag)
+        hits.append(text[max(0, m.start() - 6):m.start() + 7])
     return hits
 
 

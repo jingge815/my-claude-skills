@@ -13,9 +13,9 @@
 在场（允许近似）。低于阈值 → 打印「预期 vs 实际」，exit 1；人工判断后：
 补 pron.json 条目 → tts --only <页> 重合成 → 重跑本脚本清零。
 
-门禁语义：读音校对从「人耳抽查」变成「逐句机器回验」——softmax 念错、
-342 没念三百四十二，都会被抓住，不再依赖运气。ASR 自身会错报，结论以
-打印的对照为准人工确认。
+门禁语义：逐句检查内容、英文术语和数字读法是否走样；ASR 自身会错报，
+必须由已听录音的人确认放行。多音字可能仍转写成同一个汉字（行 háng/xíng），
+声调与自然度由 pron_review.json 的 verified 和人耳试听验收，不在此虚报通过。
 """
 
 import argparse
@@ -156,17 +156,23 @@ def main():
                 item["verdict"] = "warn"
                 print("第%2s页 句%02d ⚠ 相似度 %.2f（术语与读法都在场，"
                       "多为 ASR 笔误；不放心可人耳抽听）" % (key, i, sim))
-    # P3b：人工放行写独立 pron_overrides.json——重跑本脚本不覆盖判定。
-    # override 键 "页:i"，值 {"verdict":"ok","note":...}；命中即改为 ok。
+    # 人工放行必须显式确认已听，不允许只写 verdict=ok 批量绕过。
+    # override 键 "页:i"，值 {"verdict":"ok","human_confirmed":true,"note":...}。
     ov_p = os.path.join(work, "pron_overrides.json")
     ovr = json.load(open(ov_p)) if os.path.exists(ov_p) else {}
     n_ov = 0
     for it in report:
         k = "%d:%d" % (it["page"], it["i"])
         if k in ovr and it.get("verdict") == "bad":
-            it["verdict"] = "ok"
-            it["override_note"] = ovr[k].get("note", "")
-            n_ov += 1
+            ent = ovr[k]
+            if ent.get("verdict") == "ok" and ent.get("human_confirmed") is True \
+                    and str(ent.get("note") or "").strip():
+                it["verdict"] = "ok"
+                it["override_note"] = ent["note"]
+                it["human_confirmed"] = True
+                n_ov += 1
+            else:
+                it["override_error"] = "放行必须有 verdict=ok、human_confirmed=true 和具体 note"
     report2 = report
     json.dump(report2, open(os.path.join(work, "pron_check.json"), "w"),
               ensure_ascii=False, indent=1)
@@ -174,7 +180,7 @@ def main():
     n_warn = sum(1 for x in report2 if x.get("verdict") in ("warn", "bad"))
     print("读音回验：%d 句检查，%d 句硬错（缺术语/缺读法/内容不对），%d 句警告；"
           "硬错对照上面「预期 vs 实际」：真读错→补 pron.json 后 tts --only 重合成，"
-          "ASR 误报→写 pron_overrides.json（{\"页:i\":{\"verdict\":\"ok\",\"note\":\"\"}}）放行（%d 条已放行）→ pron_check.json"
+          "ASR 误报→写 pron_overrides.json（{\"页:i\":{\"verdict\":\"ok\",\"human_confirmed\":true,\"note\":\"试听结论\"}}）放行（%d 条已放行）→ pron_check.json"
           % (n_check, n_bad, n_warn - n_bad, n_ov))
     if n_bad:
         raise SystemExit(1)

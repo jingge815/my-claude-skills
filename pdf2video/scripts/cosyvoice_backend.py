@@ -6,7 +6,8 @@
 - 推理：torch CPU 多线程（按机器核数配置）；**整页一次合成**——句间停顿交给
   模型，韵律连贯、页内语速与音色一致（逐句切开拼接会造成忽快忽慢、页间漂移）；
   词级时间戳不再由本后端提供，统一走 align_words.py 强制对齐；
-- 每页固定采样 seed（base_seed + 页号）：重跑同结果、页间听感一致；
+- 固定采样 seed 只保证可复现，不等于页间音色/语速必然一致；声音配置指纹与
+  人耳一致性验收仍是硬门；
 - 说话人：优先内置「中文女」（sft 模式），模型无内置说话人时退 cross_lingual
   零样本克隆（提示音走 edge-tts 现生成一次并缓存；config 可指 prompt_wav
   换真人录音克隆源，质量上限由提示音决定）；
@@ -62,7 +63,8 @@ class CosyBackend:
             raise SystemExit("找不到 CosyVoice2-0.5B 模型目录（先跑 modelscope 下载）")
         self.speaker = speaker
         self.prompt_voice = prompt_voice   # cross 模式用该 edge 女声生成克隆提示音
-        self.prompt_wav = prompt_wav       # 显式提示音文件（真人录音克隆源），优先于 edge 生成
+        self.prompt_wav = (os.path.abspath(os.path.expanduser(prompt_wav))
+                           if prompt_wav else None)  # chdir 前固定绝对路径
         self.speed = speed
         self.model = None
         self.mode = None       # 'sft' | 'cross'
@@ -84,9 +86,13 @@ class CosyBackend:
             self.mode = "sft"
         else:
             self.mode = "cross"
-            self._prompt = (self.prompt_wav if self.prompt_wav
-                            and os.path.exists(self.prompt_wav)
-                            else self._ensure_prompt_wav())
+            if self.prompt_wav:
+                if not os.path.exists(self.prompt_wav):
+                    raise SystemExit("prompt_wav 不存在：%s；禁止悄悄换成另一条参考音"
+                                     % self.prompt_wav)
+                self._prompt = self.prompt_wav
+            else:
+                self._prompt = self._ensure_prompt_wav()
         return self
 
     def _ensure_prompt_wav(self):
@@ -111,7 +117,7 @@ class CosyBackend:
         return path
 
     def synth(self, text, seed=None):
-        """整页一次合成 → int16 numpy。seed 固定采样（页间一致、重跑同结果）。"""
+        """整页一次合成 → int16 numpy。seed 用于固定采样、复现同一页。"""
         if seed is not None:
             import torch
             torch.manual_seed(int(seed))
@@ -202,18 +208,32 @@ def run_job(job_path):
         prompt_voice=job.get("prompt_voice", "zh-CN-XiaoyiNeural"),
         prompt_wav=job.get("prompt_wav"))
     bk = CosyBackend(**bk_kwargs).load()
+    import hashlib
+    prompt = getattr(bk, "_prompt", None)
+    prompt_hash = None
+    if prompt:
+        h = hashlib.sha256()
+        with open(prompt, "rb") as f:
+            for block in iter(lambda: f.read(1024 * 1024), b""):
+                h.update(block)
+        prompt_hash = h.hexdigest()
+    profile = {"backend": "cosyvoice", "mode": bk.mode, "speaker": bk.speaker,
+               "model_dir": os.path.realpath(bk.model_dir),
+               "prompt_wav": os.path.realpath(prompt) if prompt else None,
+               "prompt_sha256": prompt_hash}
     result = {"backend": "cosyvoice", "speaker": bk.speaker, "mode": bk.mode,
-              "pages": {}}
+              "voice_profile": profile, "pages": {}}
     for pg in job["pages"]:
         text = pg["text"]
         if not text.strip():
             result["pages"][str(pg["no"])] = {"dur": 0.0, "audio": None}
             continue
         bk.speed = float(pg.get("speed", job.get("speed", 1.0)))
+        if not 0.5 <= bk.speed <= 2.0:
+            raise SystemExit("第%d页 speed %.3f 超出 0.5–2.0" % (pg["no"], bk.speed))
         seed = pg.get("seed")
         if seed is None:
-            # seed_strategy：unified=全片同一 seed（页间韵律一致性最优）；
-            # per_page=base+页号（旧行为，页间采样独立、韵律手感会漂移）。
+            # unified 减少采样差异，per_page 让各页采样不同；两者都不替代听感门禁。
             if base_seed and job.get("seed_strategy", "per_page") == "unified":
                 seed = base_seed
             else:
@@ -227,7 +247,7 @@ def run_job(job_path):
         result["pages"][str(pg["no"])] = {
             "dur": round(len(audio) / SR, 3),
             "audio": os.path.basename(wav),
-            "seed": seed,
+            "seed": seed, "speed": bk.speed,
             "rtf": round(_time.time() - t0, 1),
         }
         print("  第%d页 %.1fs 音频（合成 %.0fs，seed=%s）"

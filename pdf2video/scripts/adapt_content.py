@@ -66,8 +66,8 @@ def adapt(content):
             drop = i
             break
     if drop is not None:
-        notes.append("已删除概述页「%s」——其旁白要点（发表信息/方法/结果一句话）"
-                     "并入封面开场白与下一页开场，注意衔接通顺" % pages[drop].get("title"))
+        notes.append("已删除概述页「%s」——只挑痛点/方法/结果证据写入 opening.json，"
+                     "下一页直接进入问题；会议信息与长题目不得占用冷开场" % pages[drop].get("title"))
         old_n = narr.get(str(drop + 1), "")
         notes.append("概述页原旁白（供并入时取材）：%.120s…" % old_n)
         pages.pop(drop)
@@ -185,7 +185,8 @@ def main():
         print("  [适配][警告] %s" % w)
     if bad:
         raise SystemExit(1)
-    print("下一步：适配 agent 按 adapt_notes.json 微调旁白衔接与匿名化措辞（不重写底稿），改完 narration 再跑 --check")
+    print("下一步：微调衔接/匿名；封面 agent 写 opening.json 与 cover.json；"
+          "运行 opening_review.py、pron_review.py 后再合成。前三分钟可以重排已有事实，不得新增数字或机制")
 
 
 if __name__ == "__main__":
