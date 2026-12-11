@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             depth = json.loads(state_path.read_text(encoding="utf-8")).get("depth", "standard")
             if depth == "fast":
-                lenses = ("L1", "L4")
+                lenses = ("L1", "L3", "L4", "L6")
         except Exception:
             pass
     findings: list[tuple[str, str, str]] = []

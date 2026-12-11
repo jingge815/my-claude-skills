@@ -58,13 +58,13 @@ spec.json 四种类型（画法与字段以本 docstring 为准，详见 referen
   "type": "route", "title": "…", "show_title": false,
   "objective": "揭示高温高湿环境下涂层的损伤机制并建立寿命预测方法",      // 必填，≤40 字，顶部通栏（深蓝底白字）
   "questions": [                                                        // 2–3 条，橙色条带，画在模块上方
-    {"id": "q1", "text": "科学问题1  涂层损伤如何演化", "spans": ["m1", "m2"]},   // text ≤20 字；spans = 条带横跨的模块 id
-    {"id": "q2", "text": "科学问题2  环境因素如何耦合", "spans": ["m2"]}
+    {"id": "q1", "text": "科学问题1  涂层损伤演化机制", "spans": ["m1", "m2"]},   // 陈述句，text ≤20 字；spans = 条带横跨的模块 id
+    {"id": "q2", "text": "科学问题2  环境因素耦合机制", "spans": ["m2"]}
   ],
   "modules": [                                                          // ≥2 个（≤8）：≤4 个一行，5–8 个两行，"per_row" 可改
     {"id": "m1", "title": "研究内容1  损伤环境调研",                      // title ≤15 字
      "items": ["典型工况调研", "失效件形貌分析", "微区缺陷表征"],           // 2–4 条，每条 ≤20 字，自动加 ①②③④ 步骤编号
-     "output": "建立损伤谱与失效特征库"}                                  // 可省，≤24 字，蓝底白字
+     "output": "损伤图谱与失效数据集"}                                    // 必填的可交付物，≤24 字，蓝底白字
   ],
   "steps": [["m1", "m2", "损伤谱"], ["m2", "m3", "演化机理"]],            // 模块间箭头，label 必填 ≤12 字
   "footer": {"name": "预期产出", "items": ["机理模型一套", "预测软件原型"]},
@@ -86,7 +86,9 @@ spec.json 四种类型（画法与字段以本 docstring 为准，详见 referen
   term-consistency forbidden_variants 中的词不出现
   route-objective / route-questions / route-modules / route-steps   （仅 route）spec 形状与数量上限，越界即 FAIL：
                   objective 1–40 字；questions 2–3 条、text ≤20 字、spans 至少 1 个且全为存在的模块 id；
-                  modules ≥2（≤8）、title ≤15 字、items 2–4 条（每条 ≤20 字）、output ≤24 字；
+                  modules ≥2（≤8）、title ≤15 字、items 2–4 条（每条 ≤20 字）、output 必填且 ≤24 字；
+                  科学问题只写陈述式名称；output 与 footer.items 只写方法/模型/平台/程序等可交付物；
+                  footer 必填，items 与 modules 等数、同名同序；
                   steps 的 label 非空且 ≤12 字、两端为不同模块 id。端点不合法的 step 不画、spans 全无效的条带
                   横跨整行，照常渲染后由本项报错；modules 缺失/缺 id/id 重复属参数错误，直接退出 1。
   grayscale-safe  灰度打印安全：每个填充色与画布底色相对亮度差 ≥ 40/255，填充色与其上文字色
@@ -1001,7 +1003,10 @@ class Figure:
                 bad.append(f"模块 {mid} items 需要 2–4 条")
             else:
                 bad += [f"模块 {mid} 第 {k + 1} 条 item 超过 20 字" for k, t in enumerate(items) if len(str(t)) > 20]
-            if len(str(m.get("output", ""))) > 24:
+            output = str(m.get("output", "")).strip()
+            if not output:
+                bad.append(f"模块 {mid} output 必填")
+            elif len(output) > 24:
                 bad.append(f"模块 {mid} output 超过 24 字")
         chk("route-modules", bad)
         qs = sp.get("questions", [])
@@ -1014,8 +1019,11 @@ class Figure:
                 bad.append(f"questions[{i}] 不是对象")
                 continue
             qid = q.get("id", f"[{i}]")
-            if len(str(q.get("text", ""))) > 20:
+            qtext = str(q.get("text", ""))
+            if len(qtext) > 20:
                 bad.append(f"科学问题 {qid} text 超过 20 字")
+            if any(x in qtext for x in ("？", "?", "如何", "为何", "什么", "是否")):
+                bad.append(f"科学问题 {qid} 必须用陈述式名称，不得使用问号或疑问词")
             spans = q.get("spans", [])
             spans = spans if isinstance(spans, list) else []
             if not spans:
@@ -1038,6 +1046,24 @@ class Figure:
             if s[0] == s[1]:
                 bad.append(f"steps[{i}] 两端相同")
         chk("route-steps", bad)
+        footer = sp.get("footer")
+        items = footer.get("items", []) if isinstance(footer, dict) else []
+        bad = []
+        if not isinstance(footer, dict) or not isinstance(items, list) or not items:
+            bad.append("footer 必填，items 必须是非空数组")
+            items = []
+        if len(items) != len(modules):
+            bad.append(f"footer.items 与 modules 须等数、同名同序（{len(items)} vs {len(modules)}）")
+        allowed = ("方法", "模型", "算法", "平台", "系统", "原型", "程序", "软件", "工具", "图谱", "数据集", "判据", "标准", "装置", "规范")
+        abstract = ("规律", "机制", "认识", "实验刻画", "实验结果", "科学意义", "工程价值")
+        for i, text in enumerate([str(m.get("output", "")).strip() for m in modules] + [str(x).strip() for x in items]):
+            text = re.sub(r"^(?:形成|建立|提出|构建|揭示|研发|研制|开发)", "", text)
+            if not any(x in text for x in allowed) or any(text.endswith(x) for x in abstract):
+                bad.append(f"产出须为方法/模型/平台/程序等可交付物，不能是规律/机制/实验刻画：{text or '空'}")
+        for i, m in enumerate(modules):
+            if i < len(items) and str(m.get("output", "")).strip() != str(items[i]).strip():
+                bad.append(f"模块 {m.get('id', i)} 的 output 与 footer.items[{i}] 不同名")
+        chk("route-output-form", bad)
         return out
 
     def _layout_route(self):

@@ -1,6 +1,6 @@
 ---
 name: grant-writing
-description: 当用户要撰写、诊断、评审、修订纵向或横向科研项目基金申请书、项目立项书、项目建议书，或只做其中的选题锚定、科学问题凝练、研究框架、单章节写作、技术路线图、真实评审意见回复时使用本技能。触发场景包括“帮我写一份基金申请书”“按这个模板写项目建议书”“先调研再写申请书”“申请书研究性不够，帮我重构”“给立项书画技术路线图”“申请书校对”等。适用于国家自然科学基金（适配 2026 版三大块正文结构：立项依据、研究内容、研究基础，正文原则上不超过 30 页，研究属性声明）、省部级基金、重点实验室自主科研、企业横向、重点研发计划任务书等类别，且用户已有项目主题或前期基础。本技能以一条主线脉络（问题重要、阐述问题、原因、传统原理不足、本文方法）串起选题、分轮文献调研、三案竞标、分块写作与逐点核对；先路由到诊断、选题框架、单章节、独立评审、修订、再申报、绘图或全流程模式，非全流程请求不默认跑完整流水线；全流程采用主 agent 调度、阶段子 agent 执行并逐环节对撞审核的多 agent 编排；规则分三层（官方要求与评审共识为硬门禁，含文献 L1–L5 分级、CCF-A/B 与中文权威期刊优先、引用与论断匹配；范本体现的段落形状为默认写法；旧句式公式为可选）；全流程按 `quality-control.md` 的收集/角度/流程/审核四环节闭环，内容实质按 `content-substance.md` 四真判据、领域理解按 `field-understanding.md` 机制题考官、审核按 `review-matrix.md` 8 模块×6 侧重点×3 轮并独立复审；成稿先模拟函评，再做机械校验、两张清单、6c-1 矩阵审核与 6c-2 多路校对；阶段通过只认 `record_gate.py` 的 gates/*.json，交付只认 `preflight.py`；交付 md、docx 及独立 AI 使用声明；状态落盘支持断点续跑，角色模型与类别参数可在 config.toml 配置。不用于一般学术论文写作、纯文献综述，也不用于从模板只抽取格式。
+description: 当用户要撰写、诊断、评审、修订纵向或横向科研项目基金申请书、项目立项书、项目建议书，或只做其中的选题锚定、科学问题凝练、研究框架、单章节写作、技术路线图、真实评审意见回复时使用本技能。触发场景包括“帮我写一份基金申请书”“按这个模板写项目建议书”“先调研再写申请书”“申请书研究性不够，帮我重构”“给立项书画技术路线图”“申请书校对”等。适用于国家自然科学基金（适配 2026 版三大块正文结构：立项依据、研究内容、研究基础，正文原则上不超过 30 页，研究属性声明）、省部级基金、重点实验室自主科研、企业横向、重点研发计划任务书等类别，且用户已有项目主题或前期基础。本技能以一条主线脉络（问题重要、阐述问题、原因、传统原理不足、本文方法）串起选题、分轮文献调研、三案竞标、分块写作与逐点核对；先路由到诊断、选题框架、单章节、独立评审、修订、再申报、绘图或全流程模式，非全流程请求不默认跑完整流水线；全流程采用主 agent 调度、阶段子 agent 执行并逐环节对撞审核的多 agent 编排；规则分三层（官方要求与评审共识为硬门禁，含文献 L1–L5 分级、CCF-A/B 与中文权威期刊优先、引用与论断匹配；范本体现的段落形状为默认写法；旧句式公式为可选）；全流程按 `quality-control.md` 的收集/角度/流程/审核四环节闭环，内容实质按 `content-substance.md` 四真判据、句段与跨节关系按 `argument-logic.md` 论证底账和逐小节内容/形式双审、领域理解按 `field-understanding.md` 机制题考官、审核按 `review-matrix.md` 8 模块×6 侧重点×3 轮并独立复审；成稿先模拟函评，再做机械校验、两张清单、6c-1 矩阵审核与 6c-2 多路校对；阶段通过只认 `record_gate.py` 的 gates/*.json，交付只认 `preflight.py`；交付 md、docx 及独立 AI 使用声明；状态落盘支持断点续跑，角色模型与类别参数可在 config.toml 配置。不用于一般学术论文写作、纯文献综述，也不用于从模板只抽取格式。
 ---
 
 # 科研基金申请书协作助手（任务模式 + 主线脉络 + 按需多 agent 编排）
@@ -22,7 +22,7 @@ description: 当用户要撰写、诊断、评审、修订纵向或横向科研�
 
 | 层级 | 内容 | 强制方式 |
 |---|---|---|
-| T1 硬门禁 | 官方模板要求（提纲标题与括号提示逐字保留、正文 ≤30 页、研究基础四小节、结题总结 ≤500 字、摘要 ≤400 字）、评审共识（一一对应、口径一致、创新有参照、风险可控、需求有数字）、真实性红线、文献质量与支撑匹配 | check_md/check_refs 报 E 或 T1 清单不通过，不能交付 |
+| T1 硬门禁 | 官方模板要求（提纲标题与括号提示逐字保留、正文 ≤30 页、研究基础四小节、结题总结 ≤500 字、摘要 ≤400 字）、评审共识（跨节关联、内容间依赖、口径一致、创新有参照、风险可控、需求有同对象数字）、真实性红线、文献质量与支撑匹配、逐小节内容/形式双审 | check_md/check_refs/check_argument 报 E 或 T1 清单不通过，不能交付 |
 | T2 默认写法 | 范本体现的段落形状（摘要三段式、研究意义 4 段漏斗与数字纪律、正文元话语与括号、现状按研究面循环、目标等条数、方案可核算、特色与创新分列、甘特加时间段、研究基础逐项配图、强调、版面） | 只报提示；T2 清单记通过、不通过、不适用加理由，≥3 条不通过要摆到用户面前 |
 | T3 可选句式 | 旧的“第 N 句”公式（`references/writing-formulas.md`） | 默认不用不查；格式说明勾选后模块负责人使用，`check_md.py --style formula` 检查 |
 
@@ -59,8 +59,8 @@ description: 当用户要撰写、诊断、评审、修订纵向或横向科研�
 
 一句话版在此，全文与例子见 `references/principles.md`（写 brief、评审、校对时读）。
 
-1. **研究性重构**：研究内容写机制、方法、模型、规律，不写功能、平台、系统；删掉系统名和装置名后仍在讲一个研究问题才算合格。
-2. **内容对应（内部对照）**：线索缺口、难点、科学问题、研究内容、方案、目标、成果、可行论证逐环对应，落成 `03-对应链.csv`；正文不写“对应/（对应研究内容 X）/据此承接”，靠对象与产出同名同序衔接。
+1. **研究性重构**：研究内容默认 3–4 项（青年 C 类默认 3 项），写机制、方法、模型、规律，不写功能、平台、系统；各项以实际输入输出形成依赖，项内步骤也有发生顺序。验证原型按 `argument-logic.md` 判断单列或嵌入，不机械加第 4 项。
+2. **内容关联（内部对照）**：背景失效、研究问题、相关研究、科学问题、研究内容、方案、目标、成果、可行论证逐环回指，落成 `03-论证底账.json` 与 `03-对应链.csv`；科学问题与内容可多对多，不强求等条数；正文不写“对应/（对应研究内容 X）/据此承接”，靠对象与产出同名同序衔接。
 3. **有参照、可检验的创新**：相对谁、不同在哪、为什么重要、怎么证伪或验证；不以首次、领先撑腰；开源/公开可复现/平台工具/工程集成/规模扩展不作创新。
 4. **先有证据再下笔**：背景与现状来自检索到的文献与官方资料，数字现场重数、全文精读，下载不了不降级。
 5. **带着问题阅读**：精读记它支撑主线哪一格、关键论点与带条件的数字、原因与不足、不引用会怎样；现状一气呵成。
@@ -77,10 +77,10 @@ description: 当用户要撰写、诊断、评审、修订纵向或横向科研�
 16. **结构轴先行**：一根轴同时生成现状线索、研究内容、路线图分栏与分工；阶段 1 提候选、阶段 3 竞标定；轴压成 ≤20 字轴短语写进主线脉络表头，轴的内容词在现状导语、研究思路、技术路线、创新首条、可行性首条自然复现，不逐字复述整句；摘要只嵌核心词。
 17. **能力矩阵**：每项前期工作标注支撑哪条内容或可行性；每条内容有资产支撑或标首次探索。
 18. **文献质量与匹配**：L1–L5 分级、CCF-A/B 与中文权威优先、L4 不单独支撑核心、正式版优先、引用回指原文证据。
-19. **论证链与数字纪律**：研究意义四段是一条链；数字只留能改变判断的强数字；政策默认 0 处；归纳用内容名词，不用“N 类方法/N 个研究面”脚手架。
+19. **论证链与数字纪律**：研究意义四段是一条链，段内每个主张后必须有机制解释与直接证据，段间以上段产出为下段输入；数字只留同对象、能改变判断且与前后句相接的强数字；政策默认 0 处；归纳用内容名词，不用“N 类方法/N 个研究面”脚手架。
 20. **问题从证据来**：选题、缺口、难点、数字、政策、最接近工作都要有编号与来源等级；1.1 与摘要从四段卡/摘要三段卡写，卡外内容不进正文。
 21. **正文不写元话语**：对应关系只落 `03-对应链.csv`；正文不写“对应/据此承接/（对应研究内容 X）”；括号少用，解释改“其中…是…”“这里，xxx 是 xxx”或逗号。
-22. **通过只认证据、复审必须独立**：阶段通过只认 `record_gate.py` 生成的 `gates/<阶段>.json`（关键阶段脚本退出码＋全阶段产物 sha256）；交付只认 `preflight.py` 退出码 0；必改与待核实由非修复人的复审员逐条回评，主 agent 不写自由文本“通过”。
+22. **通过只认证据、逐节双审必须独立**：摘要、研究意义、研究现状、研究思路、研究内容、目标、科学问题、方案、路线、创新、计划、结果和研究基础分别由不同评审员做内容与形式双审，落 `06-分节双审.json`；“基本通过、实质问题留后续”不算通过，正文改后哈希失效须重审。阶段通过只认 `record_gate.py` 生成的 `gates/<阶段>.json`；交付只认 `preflight.py` 退出码 0；必改与待核实由非修复人的复审员逐条回评。
 
 ## `full` 模式标准工作流程与阶段索引
 
@@ -91,11 +91,11 @@ description: 当用户要撰写、诊断、评审、修订纵向或横向科研�
 | 1 选题与锚定 | 选题员；选题评审员对撞 | 方向 + 用户素材 | `01-选题锚定.md`、`02-主线脉络.md` 初版 | `stage-1-outline.md`、`spine.md` | 六问齐、证据反推预检在位、候选题目 ≥3、候选轴 ≥2 且过成立检验、申报口径定；四问评审有结论；用户确认 |
 | 2a 选题轮调研（R1） | 调研员 | 选题锚定 + 申请代码 | `02-资料库/` 初版、`背景数字核验.md`、`02-撞题核查.md` | `stage-2-research.md`、`spine.md` | 脉络 A、B 格充分；撞题核查完成，IDENTICAL 已写清实质差异或回阶段 1 换轴 |
 | 2b 主线轮调研（R2） | 调研员 + N 个精读员；缺口反证员对撞；领域考官 | 脉络 C、D、E 格的问题 | 精读记录、`证据覆盖.md`、`缺口反证.md`、`02-领域理解.md`、`02-领域理解考核.md` | `stage-2-research.md`、`spine.md`、`field-understanding.md` | C、D、E 格充分；证据覆盖七项通过；反证已处理；领域理解六节齐、F/O/C 达标、机制题 ≥10；双低熔断未触发；`record_gate.py 2b` 退出码 0 |
-| 3 三案竞标（构建思路） | 3 个竞标写手 → 裁判 → 反方评审员 → 思路员（+ 领域考官判卷） | 选题锚定 + 主线脉络 + 资料库 + `02-领域理解.md` | `03-竞标-案A/B/C.md`（八槽位、四段卡/摘要三段卡/核心原理链、领域理解应答）、`03-方案竞标.md`、`03-思路方案.md`、`03-对应链.csv`、`03-定向补查清单.md` | `stage-3-bid-argument.md`、`quality-control.md`、`field-understanding.md` | 八槽位齐、领域理解应答通过、卡齐全且每个数字/政策/引文有编号与来源等级、四段卡含承接词/论断、六条标准评语落盘、基准案唯一、分歧表交用户；`record_gate.py 3` 退出码 0；用户确认轴 |
+| 3 三案竞标（构建思路） | 3 个竞标写手 → 裁判 → 反方评审员 → 思路员（+ 领域考官判卷） | 选题锚定 + 主线脉络 + 资料库 + `02-领域理解.md` | `03-竞标-案A/B/C.md`、`03-方案竞标.md`、`03-思路方案.md`、`03-论证底账.json`、`03-对应链.csv`、`03-定向补查清单.md` | `stage-3-bid-argument.md`、`argument-logic.md`、`quality-control.md`、`field-understanding.md` | 内容默认 3–4 项且项间/项内有依赖，科学问题 2–3 个全为同形陈述句；背景—相关研究—问题—内容—目标—方案—产出—验证可回指；验证载体单列或嵌入有书面决策；`record_gate.py 3` 退出码 0；用户确认轴 |
 | 2c 定向轮补查（R3） | 调研员 | `03-定向补查清单.md` | 补充精读记录；脉络表状态更新 | `stage-2-research.md`、`spine.md` | 清单逐条关闭或标注未找到加收紧后的表述 |
 | 4 格式与版面 | 格式员 | 模板或八问答复 + 阶段 1 口径 | `04-格式说明.md` | `stage-4-format.md` | 结构模式、页数档位、图清单、强调档位、旧公式开关均可执行；用户确认 |
 | 5a 前期基础盘点 | 盘点员 | 用户素材 | `05-前期基础盘点.md`、能力矩阵；回填对应链 | `stage-5-writing.md` | 每条研究内容有资产支撑或标首次探索 |
-| 5b 分块撰写与拼装 | M1–M8 模块负责人；每块核对员 + 分节评审员；主 agent 拼装 | 思路方案 + 主线脉络 + 格式说明 + 盘点 + 精读记录 + 领域理解 + 卡片 | `05-口径表.md`、`05-分块/M1–M8.md`、`05-申请书.md`、`05-模块内容底稿.md`、`06-核对记录.md`；回填对应链 | `stage-5-writing.md`、`writing-rules.md`、`writing-sections.md`、`writing-foundation.md`、`content-substance.md`、`quality-control.md` | 八块写齐且拼装成功；1.1/摘要与阶段 3 卡逐项一致且卡外内容 0；底稿每条有依据；对应链十一列填满；`record_gate.py 5b` 退出码 0（assemble_md/check_md/check_refs/check_cards/check_ledger 全过） |
+| 5b 分块撰写与拼装 | M1–M8 模块负责人；每块核对员 + 独立内容评审员 + 独立形式评审员；主 agent 拼装 | 思路方案 + 论证底账 + 主线脉络 + 格式说明 + 盘点 + 精读记录 + 领域理解 + 卡片 | `05-口径表.md`、`05-分块/M1–M8.md`、`05-申请书.md`、`05-模块内容底稿.md`、`06-分节双审.json`、`06-核对记录.md`；回填对应链 | `stage-5-writing.md`、`argument-logic.md`、`writing-rules.md`、`writing-sections.md`、`writing-foundation.md`、`content-substance.md`、`quality-control.md` | 八块写齐；摘要至研究基础各小节内容/形式双审闭合且源文件哈希一致；1.1/摘要与卡一致；底稿每条有依据；`record_gate.py 5b` 退出码 0（assemble/check_md/check_refs/check_cards/check_ledger/check_argument 全过） |
 | 5c 专职绘图 | 画图员（每图可并行） | 图规格 + 素材 | `figs/figN.png`、`.audit.txt` | `figures.md` | 审计全 PASS、视觉自检 ≥2 轮、术语与正文一致 |
 | 6a 独立模拟函评 | 3 个评审员互不通气 | 申请书 + 具体通知 + 思路方案 + 对应链 + 证据材料 | `06-模拟函评_第K轮*.md` | `mock-review.md` | 意见要素齐、分歧保留、CRITICAL 清零或升级、MAJOR 逐条处置；最多 2 轮 |
 | 6b 机械校验与两张清单 | 审查员 + 文献审计员（+ 生成 AI 使用声明） | `05-申请书.md` + `03-思路方案.md`（四段卡/摘要三段卡/核心原理链） | `06-质量自检.md`、`06-文献审计.md`、`07-AI使用声明.md` | `stage-6-verify.md` | 机械校验零错误、check_cards 无 E、T1 清单全通过、卡对账通过、AI 声明生成；`record_gate.py 6b` 退出码 0 |
@@ -104,7 +104,7 @@ description: 当用户要撰写、诊断、评审、修订纵向或横向科研�
 | 6d 构建 docx | 构建员 | `05-申请书.md` + figs | `05-申请书.docx` | `docx-build.md` | build 与 verify 退出码 0、渲染目检（有 LibreOffice 时）；`record_gate.py 6d` 与 `preflight.py` 退出码 0 |
 | 7 修订与迭代 | 模块负责人 + 校对员 + 构建员（+ 评审员回评） | 用户反馈 | 同上，版本号递增 | `stage-7-revise.md` | 每轮反馈逐条处置、重跑全部校验 |
 
-**`full` 模式交付物**：`05-申请书.md` + `05-申请书.docx` + `figs/` + `06-质量自检.md` + `06-核对记录.md` + `06-审核矩阵.json` + `06-返工单.json` + `07-AI使用声明.md` + `gates/*.json` + `scripts/preflight.json` + 构建与校验脚本输出。md 是单一事实源，docx 由脚本从 md 生成，禁止两边各改一半。其他模式只交付 `task-modes.md` 规定的本次产物。
+**`full` 模式交付物**：`05-申请书.md` + `05-申请书.docx` + `figs/` + `06-质量自检.md` + `06-核对记录.md` + `03-论证底账.json` + `06-分节双审.json` 与双审报告 + `06-审核矩阵.json` + `06-返工单.json` + `07-AI使用声明.md` + `gates/*.json` + `scripts/preflight.json` + 构建与校验脚本输出。md 是单一事实源，docx 由脚本从 md 生成，禁止两边各改一半。其他模式只交付 `task-modes.md` 规定的本次产物。
 
 ## 断点续跑与配置
 
@@ -119,15 +119,16 @@ S=~/.claude/skills/grant-writing/scripts
 # 各阶段门禁：跑检查 + 写 gates/<stage>.json + 更新 00-状态.json（主 agent 唯一“通过”入口）
 $PY $S/record_gate.py grant-<简称> 1/2a/2c/4/5a/5c/6a   # 产物存在性与 sha256（无脚本检查的阶段）
 $PY $S/record_gate.py grant-<简称> 2b    # check_domain + check_refs --library-only
-$PY $S/record_gate.py grant-<简称> 3     # check_domain --bids + check_cards --scheme-only
-$PY $S/record_gate.py grant-<简称> 5b    # assemble_md + check_md + check_refs + check_cards + check_ledger
-$PY $S/record_gate.py grant-<简称> 6b    # check_md + check_refs + check_cards
+$PY $S/record_gate.py grant-<简称> 3     # check_domain --bids + check_cards --scheme-only + check_argument --scheme-only
+$PY $S/record_gate.py grant-<简称> 5b    # assemble_md + check_md + check_refs + check_cards + check_ledger + check_argument
+$PY $S/record_gate.py grant-<简称> 6b    # check_md + check_refs + check_cards + check_argument（含双审哈希）
 $PY $S/record_gate.py grant-<简称> 6c    # check_review（矩阵与返工单）+ check_proof（校对状态）
 $PY $S/record_gate.py grant-<简称> 6d    # build_docx + verify_docx
 
 # 单独跑某项时（排查用）
 $PY $S/check_md.py    grant-<简称>/05-申请书.md --json grant-<简称>/scripts/check_md.json \
-    --structure nsfc2026 --spine grant-<简称>/02-主线脉络.md [--style formula] [--allow C03,C04,C18]   # C01–C31
+    --structure nsfc2026 --spine grant-<简称>/02-主线脉络.md [--style formula] [--allow C03,C04,C18]   # C01–C32
+$PY $S/check_argument.py grant-<简称> [--scheme-only] --json grant-<简称>/scripts/check_argument.json  # A01–A08 + D01–D05
 $PY $S/check_refs.py  grant-<简称> --json grant-<简称>/scripts/check_refs.json   # R01–R08；加 --library-only 用于 2b
 $PY $S/check_cards.py grant-<简称> --json grant-<简称>/scripts/check_cards.json  # K01–K05；加 --scheme-only 用于 3
 $PY $S/check_domain.py grant-<简称> [--bids] --json grant-<简称>/scripts/check_domain.json
@@ -147,6 +148,7 @@ $PY $S/preflight.py grant-<简称> --json grant-<简称>/scripts/preflight.json
 | `references/task-modes.md` | 每次开工；任务模式、执行深度、最小输入、读取范围、输出与门禁 |
 | `references/orchestration.md` | 派任何子 agent 之前；主 agent 职责边界、角色表、brief 模板、对撞、交接物、异常处理 |
 | `references/quality-control.md` | 全流程质量闭环；摘要/文献/研究意义/元话语与括号四条问题的收集、角度、流程、审核落点与回退规则 |
+| `references/argument-logic.md` | 阶段 3/5/6 及各轻量模式；论证底账、段内/段间逻辑、内容依赖、陈述式科学问题、验证载体决策、逐小节内容/形式双审与反证动作 |
 | `references/content-substance.md` | 阶段 3/5/6；问题、难点、科学问题、创新、意义、可行、归纳的实质判据与伪创新清单；模块负责人写前读、内容评审员逐条查 |
 | `references/field-understanding.md` | 阶段 2b、3；领域理解底稿六节、F/O/C 清单、领域考官机制题与判卷、双低熔断的证据入口 |
 | `references/review-matrix.md` | 阶段 6c-1；8 模块 × 6 侧重点 × 轮数的矩阵审核、返工单、独立复审与格子状态 |
@@ -169,7 +171,7 @@ $PY $S/preflight.py grant-<简称> --json grant-<简称>/scripts/preflight.json
 | `references/exemplar-profile.md` | 校准与 `diagnose`；范本结构与数值基线（去标识）、对照表 |
 | `config.example.toml` | 需要配角色模型或类别参数时；复制为 config.toml 后生效 |
 | `references/docx-build.md` | 阶段 6d 及每轮重建；标记渲染、docx 技术要点、页数估算、渲染目检 |
-| `scripts/check_md.py` · `scripts/check_refs.py` · `scripts/check_cards.py` · `scripts/check_domain.py` · `scripts/check_ledger.py` · `scripts/check_review.py` · `scripts/check_proof.py` · `scripts/assemble_md.py` · `scripts/record_gate.py` · `scripts/preflight.py` · `scripts/draw_figure.py` · `scripts/build_docx.py` · `scripts/verify_docx.py` | 脚本，用法见各文件头部 docstring；门禁与交付只认 `record_gate.py` / `preflight.py` |
+| `scripts/check_md.py` · `scripts/check_argument.py` · `scripts/check_refs.py` · `scripts/check_cards.py` · `scripts/check_domain.py` · `scripts/check_ledger.py` · `scripts/check_review.py` · `scripts/check_proof.py` · `scripts/assemble_md.py` · `scripts/record_gate.py` · `scripts/preflight.py` · `scripts/draw_figure.py` · `scripts/build_docx.py` · `scripts/verify_docx.py` | 脚本，用法见各文件头部 docstring；门禁与交付只认 `record_gate.py` / `preflight.py` |
 
 ## 实操要点
 

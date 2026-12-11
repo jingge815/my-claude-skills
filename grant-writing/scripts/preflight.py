@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
             add("P01", "E", f"状态文件不是合法 JSON：{exc}")
     stages = state.get("stages", {}) if isinstance(state, dict) else {}
     depth = state.get("depth", "standard") if isinstance(state, dict) else "standard"
-    lenses = ("L1", "L4") if depth == "fast" else LENSES
+    lenses = ("L1", "L3", "L4", "L6") if depth == "fast" else LENSES
     seen_unpassed = None
     for stage in STAGE_ORDER:
         item = stages.get(stage, {})

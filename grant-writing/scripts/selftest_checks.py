@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""selftest_checks.py — check_md / check_refs / check_cards / assemble_md 的回归自测（纯标准库，不改任何项目文件）。
+"""selftest_checks.py — 文本、论证底账、逐节双审与路线图规格的回归自测（不改任何项目文件；路线图规格检查需 Pillow）。
 
 用法：python3 selftest_checks.py [-v]
 
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import re
 import sys
 import tempfile
@@ -20,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import assemble_md  # noqa: E402
+import check_argument  # noqa: E402
 import check_cards  # noqa: E402
 import check_md  # noqa: E402
 import check_refs  # noqa: E402
@@ -52,13 +54,21 @@ BAD = [
     ("B23", "C29", "W", "研究意义", "压测覆盖并发规模、拓扑与一致性强度 4 类因素。"),
     ("B24", "C30", "E", "可行性", "该结论见资料库 P07 p3 的实测数据。"),
     ("B25", "C31", "E", "研究意义", "供需矛盾的深层原因在于负载形态的转变：交互负载以多轮交互与共享状态为特征。"),
+    ("B26", "C32", "E", "研究思路", "目前，需要研究以下问题：多轮调用节律如何决定缓存驻留时长？"),
+    ("B27", "C32", "E", "科学问题", "**多轮调用节律如何决定缓存驻留与复用结构？**"),
+    ("B28", "C32", "E", "研究目标", "**缓存驻留与复用结构演化机理。**揭示缓存驻留结构随调用节律变化的规律。"),
+    ("B29", "C32", "E", "研究方案", "**负载与数据方案：**选取公开负载并开展受控重放。"),
+    ("B30", "C32", "E", "研究意义", "指南任务 3.1 把并发规模列为国家任务级目标，本项目提炼其背后的科学问题，不作体量承诺。"),
+    ("B31", "C32", "W", "研究意义", "破局的关键在于由驻留与复用机理推导、可在调度前预测资源需求与相互干扰的定量模型。"),
+    ("B32", "C32", "W", "研究现状", "用开源智能体框架自采 trace 补齐工具调用节律。"),
+    ("B33", "C32", "W", "摘要", "同 GPU 混批秒级停顿亦有实测，根源是节律与私有历史使驻留复用前提失效。"),
 ]
 GOOD = [
     ("G01", "C29", "研究意义", "腐蚀、辐照和应力是引起该合金损伤失效的三个关键环境因素。"),
     ("G02", "C29", "研究现状", "目前，基于建模的寿命预测方法主要包括经验模型、统计模型和机器学习模型。"),
     ("G03", "C29", "研究现状", "构建寿命预测模型主要包括数据收集和预处理、特征选择与构建、模型选择与训练、模型评估与优化四个方面。"),
-    ("G04", "C31", "研究方案", "**腐蚀实验方案：**将合金加工成图 1a 所示的样品尺寸，借助原位测试装置开展实验。"),
-    ("G05", "C31", "研究思路", "目前，需要围绕以下问题开展相关研究：单一环境下合金的损伤行为如何演变？"),
+    ("G04", "C31", "研究方案", "**研究腐蚀损伤机制：**将合金加工成图 1a 所示的样品尺寸，借助原位测试装置开展实验。"),
+    ("G05", "C31", "研究思路", "目前，需要研究单一环境下合金损伤行为的演化机制，并明确其与宏观性能退化的联系。"),
     ("G06", "C31", "年度计划", "本项目计划 4 年（2027 年 1 月至 2030 年 12 月）完成，年度研究计划如下表所示："),
     ("G07", "C29", "研究内容", "以乏燃料后处理关键设备用合金为研究对象，在单一和多因素耦合环境下开展以下研究："),
     ("G08", "C30", "研究意义", "乏燃料后处理（以下简称后处理）可提高核燃料的利用率，但年处理能力仅为 50 吨（法国等>1000 吨）。"),
@@ -67,6 +77,9 @@ GOOD = [
     ("G11", "C30", "研究内容", "（1）研究单一环境下合金的腐蚀行为随时间的变化规律，获取腐蚀电位与失重等关键数据；"),
     ("G12", "C29", "研究现状", "经验模型主要依据专家知识构建，与经验模型不同，统计模型主要基于统计方法建立。"),
     ("G13", "C29", "研究内容", "探究不同辐照剂量后合金的微观组织变化，揭示辐照损伤机制；"),
+    ("G14", "C32", "科学问题", "**耦合环境下材料微观损伤与宏观性能退化的内在联系**"),
+    ("G15", "C32", "研究目标", "揭示耦合环境下材料的损伤规律，构建服役寿命预测模型。"),
+    ("G16", "C32", "研究方案", "**设计耦合对照实验：**固定两个环境因素，改变另一个因素并测量损伤指标。"),
 ]
 
 SECTIONS = {
@@ -124,7 +137,7 @@ def run_md_checks() -> dict[str, list[check_md.Finding]]:
     ctx.structure = "nsfc2026"
     ctx.abstract_limit = 400
     out: dict[str, list[check_md.Finding]] = {}
-    for code in ("C17", "C19", "C28", "C29", "C30", "C31"):
+    for code in ("C17", "C19", "C28", "C29", "C30", "C31", "C32"):
         out[code] = getattr(check_md, f"check_{code.lower()}")(ctx)
     return out
 
@@ -222,6 +235,128 @@ def run_cards_cases() -> list[str]:
     return fails
 
 
+def run_abstract_last_case() -> list[str]:
+    fails = []
+    base = ["# t", "", "## 摘要", "",
+            IND + "本项目聚焦 x，利用 y，结合 z，构建 w。在此基础上，研究 v。研究成果不仅认识 a，还能为决策 b。"]
+    for title, lines, expect_error in (
+        ("摘要末句为作用意义→通过", base, False),
+        ("摘要末句又引入方法→C28 E", base + ["", IND + "在此基础上，构建验证程序。"], True),
+    ):
+        tmp = Path(tempfile.mkdtemp(prefix="gw_abs_last_"))
+        ctx = check_md.build_ctx(lines, tmp, tmp, False, None)
+        got = check_md.check_c28(ctx)
+        has_error = any(f.level == "E" for f in got)
+        if has_error != expect_error:
+            fails.append(f"{title}；实际 {[(f.level, f.message) for f in got]}")
+    return fails
+
+
+def run_argument_cases() -> list[str]:
+    fails = []
+    d = Path(tempfile.mkdtemp(prefix="gw_argument_"))
+    (d / "05-分块").mkdir()
+    (d / "03-思路方案.md").write_text("# 思路\n", encoding="utf-8")
+    outputs = [("驻留复用表征模型", "模型"), ("资源干扰预测模型", "模型"), ("协同调度方法与验证程序", "方法")]
+    contents = []
+    for i, (name, kind) in enumerate(outputs, 1):
+        cid = f"RC{i}"
+        contents.append({
+            "id": cid, "name": f"研究内容{i}", "problem_ids": ["P1"], "science_question_ids": [f"Q{i}"],
+            "inputs": ["用户确认的研究对象"] if i == 1 else [outputs[i - 2][0]], "existing": "已有工作完成单点测量", "difference": "本项目引入跨阶段变量联系",
+            "importance": "该联系决定后续预测是否成立", "goal": "构建可检验的研究结果",
+            "scheme": ["研究变量之间的作用关系", "验证所得关系的适用边界"],
+            "validation": "设计独立对照检验预测与实测差异",
+            "tasks": [{"id": f"{cid}-T1", "text": "研究变量与条件", "depends_on": []},
+                      {"id": f"{cid}-T2", "text": "验证变量关系", "depends_on": [f"{cid}-T1"]}],
+            "output": {"name": name, "kind": kind},
+            "consumers": [f"RC{i + 1}"] if i < 3 else ["VALIDATION"]})
+    ledger = {
+        "version": 1,
+        "problems": [{"id": "P1", "background": "受控实验出现可观察失效", "research_question": "失效形成与调控关系尚未明确",
+                      "evidence": ["P01 p2"], "related_work_ids": ["W1"],
+                      "science_question_ids": ["Q1", "Q2", "Q3"], "research_content_ids": ["RC1", "RC2", "RC3"]}],
+        "related_work": [{"id": "W1", "problem_id": "P1", "known": "已有工作测得单点失效", "boundary": "跨阶段关系未刻画", "evidence": ["P01 p2"]}],
+        "research_contents": contents,
+        "science_questions": [{"id": "Q1", "title": "并发负载下缓存驻留的形成机制", "unknown": "驻留随条件的变化关系", "depends_on": [], "dependency_note": "起始问题", "research_content_ids": ["RC1"]},
+                              {"id": "Q2", "title": "驻留结构与资源干扰的定量联系", "unknown": "结构变量如何进入干扰关系", "depends_on": ["Q1"], "dependency_note": "消费 Q1 的驻留结构参数作为干扰模型输入", "research_content_ids": ["RC2"]},
+                              {"id": "Q3", "title": "干扰预测驱动的协同调度建模方法", "unknown": "预测关系如何形成决策规则", "depends_on": ["Q2"], "dependency_note": "消费 Q2 的干扰预测关系形成调度规则", "research_content_ids": ["RC3"]}],
+        "strong_numbers": [{"text": "18.5%", "problem_id": "P1", "object": "同类并发负载", "condition": "相同受控工况",
+                            "source": "P01 p2", "role": "失效代价", "previous": "界定缓存挤占现象", "next": "解释驻留机制"}],
+        "data_sources": [{"id": "DS1", "source": "公开与自采负载", "fields": ["时间戳"], "missing_fields": ["工具类型"],
+                          "collection_reason": "公开负载未记录目标变量且不能间接估计", "validation": "与公开统计做同条件对照"}],
+        "content_count_exception": "无",
+        "validation_decision": {"independent_content": False, "reason": "原型仅检验调度方法，不承载独立科学问题",
+                                "location": "第三项研究方案与预期结果", "metrics": ["预测误差", "尾部时延"]}}
+    (d / "03-论证底账.json").write_text(json.dumps(ledger, ensure_ascii=False), encoding="utf-8")
+    (d / "figs").mkdir()
+    route = {"type": "route", "objective": "研究资源错配与调度",
+             "questions": [{"id": "Q1", "text": "科学问题1 驻留形成机制", "spans": ["RC1"]},
+                           {"id": "Q2", "text": "科学问题2 干扰定量联系", "spans": ["RC2"]},
+                           {"id": "Q3", "text": "科学问题3 调度建模方法", "spans": ["RC3"]}],
+             "modules": [{"id": f"RC{i}", "title": f"内容{i}", "items": ["研究变量", "验证关系"], "output": name}
+                         for i, (name, _) in enumerate(outputs, 1)],
+             "steps": [["RC1", "RC2", "结构参数建模"], ["RC2", "RC3", "预测模型调度"]],
+             "footer": {"name": "预期产出", "items": [name for name, _ in outputs]}}
+    (d / "figs" / "fig1.spec.json").write_text(json.dumps(route, ensure_ascii=False), encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = check_argument.main([str(d), "--scheme-only"])
+    if rc != 0:
+        fails.append("论证底账正常夹具未通过")
+    ledger["science_questions"][0]["title"] = "缓存驻留时长如何形成？"
+    (d / "03-论证底账.json").write_text(json.dumps(ledger, ensure_ascii=False), encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = check_argument.main([str(d), "--scheme-only"])
+    if rc == 0:
+        fails.append("论证底账问句科学问题未被拦截")
+    ledger["science_questions"][0]["title"] = "并发负载下缓存驻留的形成机制"
+    ledger["research_contents"][1]["inputs"] = ["未点名的前序输入"]
+    (d / "03-论证底账.json").write_text(json.dumps(ledger, ensure_ascii=False), encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = check_argument.main([str(d), "--scheme-only"])
+    if rc == 0:
+        fails.append("下游内容未点名上游具体产出未被拦截")
+    ledger["research_contents"][1]["inputs"] = [outputs[0][0]]
+    (d / "03-论证底账.json").write_text(json.dumps(ledger, ensure_ascii=False), encoding="utf-8")
+
+    source_for = {}
+    for sid in check_argument.REQUIRED_SECTIONS:
+        module = sid.split(".")[0]
+        source_for[sid] = f"05-分块/{module}.md"
+    for rel in sorted(set(source_for.values())):
+        (d / rel).write_text("　　研究并验证具体机制。\n", encoding="utf-8")
+    sections = []
+    for sid in check_argument.REQUIRED_SECTIONS:
+        rel = source_for[sid]
+        content_checks = {k: {"status": "pass", "evidence": "L1 已核对主张、证据与具体关系"} for k in check_argument.CONTENT_CHECKS}
+        form_checks = {k: {"status": "pass", "evidence": "L1 已核对本项体例与原文"} for k in check_argument.FORM_CHECKS}
+        for role, checks in (("content", content_checks), ("form", form_checks)):
+            (d / f"06-分节{role}_{sid}.md").write_text(f"# {sid} {role}\n已逐项核对。\n", encoding="utf-8")
+        sections.append({"id": sid, "source": rel, "source_sha256": check_argument.sha256(d / rel), "owner": f"owner-{sid.split('.')[0]}",
+                         "content": {"reviewer": "content-a", "report": f"06-分节content_{sid}.md", "verdict": "pass", "checks": content_checks},
+                         "form": {"reviewer": "form-a", "report": f"06-分节form_{sid}.md", "verdict": "pass", "checks": form_checks},
+                         "issues": []})
+    (d / "06-分节双审.json").write_text(json.dumps({"version": 1, "sections": sections}, ensure_ascii=False), encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = check_argument.main([str(d), "--reviews-only"])
+    if rc != 0:
+        fails.append("逐节双审正常夹具未通过")
+    sections[0]["form"]["reviewer"] = "content-a"
+    (d / "06-分节双审.json").write_text(json.dumps({"version": 1, "sections": sections}, ensure_ascii=False), encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = check_argument.main([str(d), "--reviews-only"])
+    if rc == 0:
+        fails.append("内容/形式评审同人兼任未被拦截")
+    sections[0]["form"]["reviewer"] = "form-a"
+    (d / "06-分节双审.json").write_text(json.dumps({"version": 1, "sections": sections}, ensure_ascii=False), encoding="utf-8")
+    (d / source_for["M1"]).write_text("　　评审后新增了未经复审的句子。\n", encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = check_argument.main([str(d), "--reviews-only"])
+    if rc == 0:
+        fails.append("评审后正文哈希变化未被拦截")
+    return fails
+
+
 def run_assemble_cases() -> list[str]:
     fails: list[str] = []
     d = Path(tempfile.mkdtemp(prefix="gw_asm_"))
@@ -253,6 +388,47 @@ def run_assemble_cases() -> list[str]:
     return fails
 
 
+def run_gate_wiring_case() -> list[str]:
+    import record_gate
+    d = Path(tempfile.mkdtemp(prefix="gw_gate_wiring_"))
+    spec = record_gate.stage_spec(d)
+    fails = []
+    for stage in ("3", "5b", "6b"):
+        names = {cmd[0] for cmd in spec[stage]["checks"]}
+        if "check_argument" not in names:
+            fails.append(f"阶段 {stage} 未接入 check_argument")
+    for stage, artifact in (("3", "03-论证底账.json"), ("5b", "06-分节双审.json"), ("6b", "figs/fig1.spec.json")):
+        if artifact not in spec[stage]["artifacts"]:
+            fails.append(f"阶段 {stage} 未绑定产物哈希：{artifact}")
+    return fails
+
+
+def run_route_spec_cases() -> list[str]:
+    import draw_figure
+    names = ["驻留复用表征模型", "资源干扰预测模型", "协同调度方法与验证程序"]
+    spec = {"type": "route", "objective": "研究缓存资源错配机制与调度方法",
+            "questions": [{"id": "Q1", "text": "科学问题1 驻留形成机制", "spans": ["m1"]},
+                          {"id": "Q2", "text": "科学问题2 干扰定量联系", "spans": ["m2"]},
+                          {"id": "Q3", "text": "科学问题3 调度建模方法", "spans": ["m3"]}],
+            "modules": [{"id": f"m{i}", "title": f"内容{i}", "items": ["研究变量关系", "验证适用边界"], "output": name}
+                        for i, name in enumerate(names, 1)],
+            "steps": [["m1", "m2", "结构参数建模"], ["m2", "m3", "预测模型调度"]],
+            "footer": {"name": "预期产出", "items": names}}
+    fig = draw_figure.Figure.__new__(draw_figure.Figure)
+    fig.spec = spec
+    good = {name: ok for name, ok, _ in fig._route_spec_check()}
+    fails = []
+    if not good.get("route-questions") or not good.get("route-output-form"):
+        fails.append(f"路线图正常陈述句与具体产出被误报：{good}")
+    spec["questions"][0]["text"] = "科学问题1 驻留如何形成？"
+    spec["modules"][0]["output"] = "驻留复用演化规律"
+    spec["footer"]["items"][0] = "驻留复用演化规律"
+    bad = {name: ok for name, ok, _ in fig._route_spec_check()}
+    if bad.get("route-questions") or bad.get("route-output-form"):
+        fails.append("路线图问句或规律型产出未被拦截")
+    return fails
+
+
 def main() -> int:
     verbose = "-v" in sys.argv
     fails: list[str] = []
@@ -263,11 +439,11 @@ def main() -> int:
 
     def anchors(cid: str, code: str, level: str, section: str) -> bool:
         line = where.get(cid) or 0
-        pat = re.compile(rf"(?<![0-9A-Za-z]){line}(?![0-9])|L{line}(?![0-9])")
+        pat = re.compile(rf"L{line}(?![0-9])")
         for c, lv, ln, msg in msgs:
             if c != code or lv != level:
                 continue
-            if section == "摘要" or level == "W" or ln == line or pat.search(msg):
+            if section == "摘要" or ln == line or pat.search(msg):
                 return True
         return False
 
@@ -278,20 +454,24 @@ def main() -> int:
             print(f"  ok  {cid} {code} {level}")
     for cid, code, section, text in GOOD:
         line = where[cid]
-        if any(c == code and lv == "E" and (ln == line or re.search(rf"(?<![0-9A-Za-z]){line}(?![0-9])|L{line}(?![0-9])", msg)) for c, lv, ln, msg in msgs):
+        if any(c == code and lv == "E" and (ln == line or re.search(rf"L{line}(?![0-9])", msg)) for c, lv, ln, msg in msgs):
             fails.append(f"{cid} 范本式合法句被 {code} 误报 E（L{line}）：{text[:30]}")
         elif verbose:
             print(f"  ok  {cid} {code} 不误报")
     fails += run_refs_cases()
     fails += run_cards_cases()
     fails += run_assemble_cases()
-    total = len(BAD) + len(GOOD) + 5 + 3 + 3
+    fails += run_abstract_last_case()
+    fails += run_argument_cases()
+    fails += run_gate_wiring_case()
+    fails += run_route_spec_cases()
+    total = len(BAD) + len(GOOD) + 5 + 3 + 3 + 2 + 5 + 1 + 2
     if fails:
         print(f"[selftest] 失败 {len(fails)} / {total}")
         for f in fails:
             print("  FAIL " + f)
         return 1
-    print(f"[selftest] 全部通过：{len(BAD)} 条问题句被拦住，{len(GOOD)} 条范本式合法句未误报，refs/cards/assemble 用例通过")
+    print(f"[selftest] 全部通过：{len(BAD)} 条问题句被拦住，{len(GOOD)} 条合法句未误报，refs/cards/assemble/摘要末句/论证底账/双审/门禁接线/路线图用例通过")
     return 0
 
 

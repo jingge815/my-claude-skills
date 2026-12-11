@@ -66,6 +66,8 @@
                              W：解释性括号（白名单之外）密度 >1 次/千字、单段 >2 处、单处 ≥30 字
     C31 冒号与形状基线       E：槽位标签冒号（本质是：/现状是：/参照对象：/验证或证伪：…）、“围绕…这一主线”包装句；
                              W：冒号密度 >3 次/千字（范本约 1.4）、段首冒号总起 >3 段；I：冒号/括号/数字脚手架密度对照范本基线
+    C32 科学问题与研究体例   argument-logic.md：研究思路与关键科学问题不得用问句；目标逐条动词开头；方案主题句动词开头；
+                             政策/指南不得写国家任务级目标、不作体量承诺等管理话语；W：连续多重修饰与未经论证的自采补齐句
 
 本脚本只做可脚本化的「机械校验」；T1 与 T2 两张清单的内容级审查与文字校对由审查员 / 校对员子 agent 按
 references/stage-6-verify.md 执行，主 agent 只看本脚本的退出码与子 agent 的落盘记录。
@@ -92,6 +94,7 @@ CHECKS: list[tuple[str, str]] = [
     ("C25", "强调标记"), ("C26", "官方提纲逐字保留"), ("C27", "预算明细求和"),
     ("C28", "摘要三段式"), ("C29", "数字与归纳"),
     ("C30", "元话语与括号"), ("C31", "冒号与形状基线"),
+    ("C32", "科学问题与研究体例"),
 ]
 CHECK_TITLE = dict(CHECKS)
 STYLE_CHECKS = ("C12", "C14", "C15", "C16")   # 可选句式检查：--style formula 未开时各只给一条 I 级提示
@@ -1508,8 +1511,13 @@ def check_c28(ctx: Ctx) -> list[Finding]:
     if missing:
         out.append(Finding("C28", "E", idxs[0] + 1,
                            f"摘要句链缺要素：{'、'.join(missing)}；固定写法是“聚焦 xxx，利用 xxx，结合 xxx，构建 xxx。在此基础上，xxx。”"))
+    sentences = [s.strip() for s in re.split(r"(?<=[。！？])", text) if s.strip()]
+    last = sentences[-1] if sentences else ""
     if not ABS_MEANING_RE.search(text):
         out.append(Finding("C28", "E", idxs[0] + 1, "摘要未检出意义句（“研究成果不仅 xxx，还能为 xxx”），用 1 到 2 句收尾"))
+    elif not ABS_MEANING_RE.search(last) or not re.search(r"意义|价值|为|有助于|支撑|服务|指导", last):
+        out.append(Finding("C28", "E", idxs[-1] + 1,
+                           f"摘要最后一句必须独立说明本研究的作用意义，当前末句为『{clip(last, 40)}』；不要在末尾再引入方法、实验或成果数量"))
     if not out:
         out = [Finding("C28", "I", None, "摘要三段式要素在位（无研究对象总述、无逐条研究内容、无成果数量；聚焦/利用/结合/构建/在此基础上/意义句齐）；句子功能由评审员复核")]
     return out
@@ -1768,8 +1776,100 @@ def check_c31(ctx: Ctx) -> list[Finding]:
     return out
 
 
+# ---------------------------------------------------------------- C32 科学问题与研究体例
+RESEARCH_VERBS = ("研究", "揭示", "阐明", "构建", "提出", "建立", "明确", "验证", "探索", "探究", "设计", "评估", "解析", "表征", "量化", "识别", "获取")
+SCIENCE_QUESTION_WORDS = ("如何", "为何", "什么", "是否")
+POLICY_META_RE = re.compile(r"国家任务级目标|指南任务\s*\d|不作.{0,10}(?:体量|规模|指标).{0,6}承诺|本项目提炼其背后")
+SELF_COLLECT_RE = re.compile(r"(?:开源|公开).{0,20}(?:自采|自行采集)|自采.{0,20}补齐|补齐.{0,12}(?:节律|字段|变量|数据)")
+LONG_MODIFIER_RE = re.compile(r"关键在于由[^。；]{6,}、可在[^。；]{10,}的[^。；]{0,8}(?:模型|方法|机制)")
+ABSTRACT_AWAKWARD_RE = re.compile(r"亦有实测|根源是[^。；]{0,40}使[^。；]{0,30}前提失效")
+
+
+def _strip_item_prefix(text: str) -> str:
+    s = _plain(text)
+    return re.sub(r"^(?:[-*+]\s+|(?:\d+(?:\.\d+)?|[一二三四五六七八九十]+)[.．、)]\s*|（(?:\d+|[一二三四五六七八九十]+)）\s*)", "", s).strip()
+
+
+def _science_title(line: str) -> bool:
+    s = line.strip()
+    if re.fullmatch(r"(?:\*\*|\{\{b\}\}).+(?:\*\*|\{\{/b\}\})", s):
+        return True
+    plain = _strip_item_prefix(s)
+    return bool(re.match(r"^(?:\d+(?:\.\d+)?|[一二三四五六七八九十]+)[.．、)]", plain)) and len(plain) <= 100 and "。" not in plain
+
+
+def check_c32(ctx: Ctx) -> list[Finding]:
+    out: list[Finding] = []
+    for label, keys in (("研究思路", ("本项目的研究思路", "研究思路")),
+                        ("关键科学问题", ("拟解决的关键科学问题", "关键科学问题"))):
+        rng = ctx.block(keys)
+        if not rng:
+            continue
+        idxs = [i for i in range(*rng) if ctx.kinds[i] in ("para", "list", "heading")]
+        question_lines = [i for i in idxs if "？" in ctx.lines[i] or "?" in ctx.lines[i]]
+        for i in question_lines:
+            out.append(Finding("C32", "E", i + 1,
+                               f"{label}出现问句；把“如何/什么/为何”改为“〈条件〉下〈对象〉的〈机制、联系或方法〉”陈述句",
+                               clip(ctx.lines[i], 60)))
+        if label == "关键科学问题":
+            titles = [i for i in idxs if _science_title(ctx.lines[i])]
+            for i in titles:
+                title = _strip_item_prefix(ctx.lines[i])
+                if any(w in title for w in SCIENCE_QUESTION_WORDS):
+                    out.append(Finding("C32", "E", i + 1,
+                                       f"科学问题名称含疑问词『{clip(title, 40)}』；统一改成名词性陈述，不与研究思路混用问句"))
+            if not titles:
+                out.append(Finding("C32", "W", None, "未识别出科学问题名称行；形式评审须核对 2–3 个名称均为同形陈述句"))
+
+    goal_rng = ctx.block(("研究目标",))
+    if goal_rng:
+        for i in range(*goal_rng):
+            if ctx.kinds[i] not in ("para", "list"):
+                continue
+            text = _strip_item_prefix(ctx.lines[i])
+            if text and not text.startswith(RESEARCH_VERBS):
+                out.append(Finding("C32", "E", i + 1,
+                                   f"研究目标须去掉编号后以动词开头（研究/揭示/阐明/构建/提出/验证等），当前为『{clip(text, 36)}』"))
+
+    scheme_rng = ctx.block(("研究方案",))
+    if scheme_rng:
+        for i in range(*scheme_rng):
+            if ctx.kinds[i] not in ("para", "list"):
+                continue
+            raw = ctx.lines[i].strip()
+            labels = re.findall(r"\*\*([^*]{2,50}?[：:])\*\*|\{\{b\}\}([^{}]{2,50}?[：:])\{\{/b\}\}", raw)
+            for pair in labels:
+                label = next((x for x in pair if x), "")
+                text = _strip_item_prefix(label.rstrip("：:"))
+                if text and not text.startswith(RESEARCH_VERBS):
+                    out.append(Finding("C32", "E", i + 1,
+                                       f"研究方案主题句/小标签须以动词开头，当前为『{clip(text, 30)}』；改为“研究…/设计…/验证…”"))
+
+    for i in _text_lines(ctx):
+        line = _plain(ctx.lines[i])
+        m = POLICY_META_RE.search(line)
+        if m:
+            out.append(Finding("C32", "E", i + 1,
+                               f"政策材料混入项目管理或自我辩解话语『{clip(m.group(0), 30)}』；删除“国家任务级目标/不作体量承诺”等表述，只保留与科学问题直接相关的事实证据"))
+        if SELF_COLLECT_RE.search(line):
+            out.append(Finding("C32", "W", i + 1,
+                               "出现自采/补齐数据的通用句式；须有 03-论证底账.json 的字段缺口、采集必要性、对照校验和规模可行性记录"))
+        if LONG_MODIFIER_RE.search(line):
+            out.append(Finding("C32", "W", i + 1,
+                               "“关键在于由…、可在…的模型/方法”多重修饰难读；先写需要建立什么，再分句解释输入、预测对象与使用时机"))
+    abs_rng = ctx.section("摘要")
+    if abs_rng:
+        for i in range(*abs_rng):
+            if ctx.kinds[i] in ("para", "list") and ABSTRACT_AWAKWARD_RE.search(_plain(ctx.lines[i])):
+                out.append(Finding("C32", "W", i + 1,
+                                   "摘要出现倒装或“根源—前提失效”行话连堆；改成可观察现象→发生原因→现有方法边界的自解释句，并做相邻领域读者复述测试"))
+    if not out:
+        out.append(Finding("C32", "I", None, "科学问题陈述式、目标动词开头、方案主题句与政策材料体例未命中异常"))
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="check_md.py", description="申请书 markdown 机械校验 C01–C31")
+    ap = argparse.ArgumentParser(prog="check_md.py", description="申请书 markdown 机械校验 C01–C32")
     ap.add_argument("md", help="申请书 markdown 文件")
     ap.add_argument("--figs-dir", default=None, help="图片相对路径的备选根目录（默认 md 所在目录）")
     ap.add_argument("--json", dest="json_out", default=None, help="把全部发现写到该 JSON 文件")

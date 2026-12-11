@@ -6,9 +6,9 @@
 
 阶段与检查：
     2b   领域理解底稿/考核 + 资料库文献质量（check_domain --bids 否；check_refs --library-only）
-    3    领域理解底稿/考核 + 三案应答 + 四段卡/摘要卡结构（check_domain --bids；check_cards --scheme-only）
-    5b   assemble_md + check_md(--allow C03,C04,C18) + check_refs + check_cards + check_ledger
-    6b   check_md + check_refs + check_cards
+    3    领域理解底账/考核 + 三案应答 + 四段卡/摘要卡 + 论证底账（check_domain/check_cards/check_argument --scheme-only）
+    5b   assemble_md + check_md(--allow C03,C04,C18) + check_refs + check_cards + check_ledger + check_argument
+    6b   check_md + check_refs + check_cards + check_argument（含分节双审哈希）
     6c   check_review（矩阵与返工单）
     6d   build_docx + verify_docx
 
@@ -68,15 +68,16 @@ def stage_spec(grant: Path) -> dict[str, dict]:
         "3": {
             "name": "三案竞标与思路方案",
             "artifacts": ["03-竞标-案A.md", "03-竞标-案B.md", "03-竞标-案C.md", "03-方案竞标.md",
-                          "03-思路方案.md", "03-对应链.csv", "03-定向补查清单.md"],
+                          "03-思路方案.md", "03-对应链.csv", "03-定向补查清单.md", "03-论证底账.json"],
             "checks": [
                 ("check_domain", [py, str(S / "check_domain.py"), str(grant), "--bids", "--json", str(scripts / "check_domain.json")]),
                 ("check_cards", [py, str(S / "check_cards.py"), str(grant), "--scheme-only", "--json", str(scripts / "check_cards.json")]),
+                ("check_argument", [py, str(S / "check_argument.py"), str(grant), "--scheme-only", "--json", str(scripts / "check_argument.json")]),
             ],
         },
         "5b": {
             "name": "分块撰写与拼装",
-            "artifacts": ["05-申请书.md", "03-思路方案.md", "05-模块内容底稿.md",
+            "artifacts": ["05-申请书.md", "03-思路方案.md", "03-论证底账.json", "05-模块内容底稿.md", "06-分节双审.json",
                           "05-分块/M1.md", "05-分块/M2.md", "05-分块/M3.md", "05-分块/M4.md",
                           "05-分块/M5.md", "05-分块/M6.md", "05-分块/M7.md", "05-分块/M8.md"],
             "checks": [
@@ -87,16 +88,18 @@ def stage_spec(grant: Path) -> dict[str, dict]:
                 ("check_refs", [py, str(S / "check_refs.py"), str(grant), "--json", str(scripts / "check_refs.json")]),
                 ("check_cards", [py, str(S / "check_cards.py"), str(grant), "--json", str(scripts / "check_cards.json")]),
                 ("check_ledger", [py, str(S / "check_ledger.py"), str(grant), "--json", str(scripts / "check_ledger.json")]),
+                ("check_argument", [py, str(S / "check_argument.py"), str(grant), "--json", str(scripts / "check_argument.json")]),
             ],
         },
         "6b": {
             "name": "机械校验与两张清单",
-            "artifacts": ["05-申请书.md", "06-质量自检.md", "06-文献审计.md"],
+            "artifacts": ["05-申请书.md", "06-质量自检.md", "06-文献审计.md", "03-论证底账.json", "06-分节双审.json", "figs/fig1.spec.json"],
             "checks": [
                 ("check_md", [py, str(S / "check_md.py"), str(proposal), "--structure", "nsfc2026",
                               "--spine", str(spine), "--json", str(scripts / "check_md.json")]),
                 ("check_refs", [py, str(S / "check_refs.py"), str(grant), "--json", str(scripts / "check_refs.json")]),
                 ("check_cards", [py, str(S / "check_cards.py"), str(grant), "--json", str(scripts / "check_cards.json")]),
+                ("check_argument", [py, str(S / "check_argument.py"), str(grant), "--json", str(scripts / "check_argument.json")]),
             ],
         },
         "6c": {
@@ -133,7 +136,7 @@ def stage_spec(grant: Path) -> dict[str, dict]:
         },
         "5c": {
             "name": "专职绘图",
-            "artifacts": ["figs/fig1.png.audit.txt"],
+            "artifacts": ["figs/fig1.spec.json", "figs/fig1.png", "figs/fig1.png.audit.txt"],
             "checks": [],
         },
         "6a": {

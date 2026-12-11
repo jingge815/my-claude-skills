@@ -27,12 +27,12 @@
 ## 各模式读取与门禁
 
 - `diagnose`：按问题读 `stage-1-outline.md`、`stage-3-bid-argument.md` 或 `mock-review.md` 的相关章节。每个判断必须有原文位置或资料依据；证据不足写“未核实”，不靠补写成稿解决。对照范本画像诊断时读 `exemplar-profile.md`，按其对照表出结构与数值差异表，每条差异给改或不改的建议。
-- `outline`：读 `stage-1-outline.md` 与 `spine.md`；需要调研时才进入 `stage-2-research.md`。门禁是选题评审员四问有结论且用户确认选题一句话、候选轴与申报口径，不要求完整文献覆盖。
-- `section`：只读 `writing-rules.md`、`writing-sections.md` 或 `writing-foundation.md` 对应节及必要交接物（格式说明勾选旧公式时再读 `writing-formulas.md`）。仅文字修改时保留数字、引用和术语口径；新增或改变核心论断时，对新增部分执行 `stage-2-research.md` 的证据要求并追加核对记录。门禁只覆盖本次改动及其影响位置。
-- `review`：读 `mock-review.md` 和具体通知。门禁是评审记录完整、意见依据类型正确、角色分歧保留；没有“分数线通过”这一门禁。
+- `outline`：读 `stage-1-outline.md`、`argument-logic.md` 与 `spine.md`；候选内容须为默认 3–4 项并形成输入输出依赖，科学问题为 2–3 个同形陈述句；需要调研时才进入 `stage-2-research.md`。门禁是选题评审员四问有结论且用户确认选题一句话、候选轴与申报口径，不要求完整文献覆盖。
+- `section`：读 `argument-logic.md` 中涉及小节及 `writing-rules.md`、`writing-sections.md` 或 `writing-foundation.md` 对应节。即使只改一节，也分别做内容与形式审查：内容审查句段逻辑、证据与跨节关联，形式审查结构、动词体例、术语、语法和篇幅。仅文字修改时保留数字、引用和术语口径；新增核心论断时补证据与核对记录。
+- `review`：读 `mock-review.md`、`argument-logic.md` 和具体通知。逐小节分别记录内容与形式结论，内容评审必须执行换位、删句、换序、复述和反例；门禁是证据具体、开放问题未静默关闭、角色分歧保留，没有“分数线通过”。
 - `revise`：读 `stage-7-revise.md`。只修改已批准范围，复核反馈处置及受影响校验。
 - `resubmit`：读 `stage-7-revise.md` 与 `mock-review.md`。真实意见逐条有回应；不赞同时给出研究依据，不静默丢弃。
-- `figure`：读 `figures.md`。图形审计与视觉自检按该文件执行，不要求生成全书其他交付物。
+- `figure`：读 `figures.md` 与 `argument-logic.md` 第 7 节。技术路线图的科学问题全为陈述句，模块输出与底带只写具体交付物并同名同序；图形审计与视觉自检仍按 `figures.md` 执行。
 - `full`：按 `SKILL.md` 阶段索引依次读取规范并执行全部门禁。
 
 ## 执行深度（与任务模式正交）

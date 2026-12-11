@@ -85,7 +85,9 @@ model = "inherit"
 [worker.recheck]          # 复审员（≠修复人，逐条回评）
 model = "inherit"
 
-[worker.section_review] # 分节评审员（5b 每块写完对撞：段落功能、缺口承接、成文性、强调）
+[worker.section_content_review] # 分节内容评审员（5b 每小节：证据、句段逻辑、跨节关联、复述与反证；不兼形式评审）
+model = "inherit"
+[worker.section_form_review]    # 分节形式评审员（5b 每小节：结构、体例、术语、语法、篇幅；不兼内容评审）
 model = "inherit"
 
 [worker.verify]       # 核对员（5b 核对轮、6c 待核实：数字与论断回原文）
@@ -131,7 +133,7 @@ model = "inherit"     # full 两人评审可删除本条并由 6b 补足；一�
 
 # ---- 审核轮数（6c-1 矩阵审核；review-matrix.md 第 5 节）----
 [review]
-rounds_max = 3      # 默认 3 轮；fast 1 轮（只跑 L1/L4）；deep 4 轮
+rounds_max = 3      # 默认 3 轮；fast 1 轮仍含 L1 内容/L3 逻辑/L4 形式/L6 语言；deep 4 轮
 fast_rounds = 1
 deep_rounds = 4
 
@@ -145,7 +147,7 @@ ref_nonacademic_max = 0.30   # L5 政策/报告/新闻占全部引用比例上�
 ref_core_peer_reviewed = true # 核心机理/缺口/竞争对比至少 1 篇 L1/L2 直接支撑
 # 研究内容条数（写给格式说明的默认区间）
 contents_general = "3-4"
-contents_young = "2-3"
+contents_young = "3"        # 青年 C 类默认 3 项；仅官方范围/工作量明确不支持且有用户确认时用 2 项
 # 摘要字数上限（NSFC 2026 默认 400）
 abstract_chars = 400
 # 正文页数上限（NSFC 2026 默认 30；估算公式见 references/docx-build.md）
